@@ -1,0 +1,16 @@
+{
+  "name": "foodbridge",
+  "private": true,
+  "version": "0.0.0",
+  "scripts": {
+    "dev:api": "npm --prefix backend run dev",
+    "dev:web": "npm --prefix frontend run dev",
+    "test": "npm --prefix backend test",
+    "lint": "npm --prefix frontend run lint",
+    "build": "npm --prefix backend run build && npm --prefix frontend run build",
+    "format": "prettier --write \"backend/src/**/*.ts\" \"docs/**/*.md\" \"*.md\""
+  },
+  "devDependencies": {
+    "prettier": "^3.8.0"
+  }
+}
