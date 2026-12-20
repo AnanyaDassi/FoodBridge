@@ -30,3 +30,6 @@ export const loginSchema = z.object({
   email,
   password: z.string().min(1, "Enter your password.").max(MAX_PASSWORD_LENGTH),
 });
+
+/** What a person can change about their account. */
+export const updateAccountSchema = registerSchema.pick({ name: true });

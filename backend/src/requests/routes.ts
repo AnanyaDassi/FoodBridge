@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
 import { Router } from "express";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { db } from "../db/client.js";
@@ -13,7 +13,7 @@ import {
 import { tryAssign } from "../domain/assignment.js";
 import { assertTransition } from "../domain/donationStatus.js";
 import { isUniqueViolation } from "../db/errors.js";
-import { Refusal, badRequest } from "../http.js";
+import { Refusal, badRequest, pageQuerySchema } from "../http.js";
 import { notify, resolve } from "../notifications/notify.js";
 import { byDonationQuerySchema, createRequestSchema, idSchema } from "./schemas.js";
 
@@ -141,6 +141,84 @@ requestsRouter.get("/mine", ngoOnly, async (req, res, next) => {
           status: donation.status,
         },
       })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * My organization's requests that are over, newest answer first, a page at a time: the ones the
+ * donor turned down, and approved ones whose food was delivered (or the donation was cancelled or expired).
+ */
+requestsRouter.get("/history", ngoOnly, async (req, res, next) => {
+  try {
+    const query = pageQuerySchema.safeParse(req.query);
+    if (!query.success) return badRequest(res, query.error);
+    const { page, pageSize } = query.data;
+
+    const org = await myOrganization(req.user!.id);
+    if (!org) {
+      res.json({ total: 0, page, pageSize, requests: [] });
+      return;
+    }
+
+    const where = and(
+      eq(donationRequests.organizationId, org.id),
+      or(
+        eq(donationRequests.status, "declined"),
+        and(eq(donationRequests.status, "approved"), inArray(donations.status, ["delivered", "cancelled", "expired"])),
+      ),
+    );
+    const [counted] = await db
+      .select({ total: count() })
+      .from(donationRequests)
+      .innerJoin(donations, eq(donations.id, donationRequests.donationId))
+      .where(where);
+
+    const rows = await db
+      .select({ request: donationRequests, donation: donations })
+      .from(donationRequests)
+      .innerJoin(donations, eq(donations.id, donationRequests.donationId))
+      .where(where)
+      .orderBy(desc(donationRequests.decidedAt), desc(donationRequests.id))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize);
+
+    const deliveredIds = rows.filter((r) => r.donation.status === "delivered").map((r) => r.donation.id);
+    const deliveries = deliveredIds.length
+      ? await db
+          .select({ donationId: assignments.donationId, name: users.name, deliveredAt: assignments.deliveredAt })
+          .from(assignments)
+          .innerJoin(users, eq(users.id, assignments.volunteerUserId))
+          .where(and(inArray(assignments.donationId, deliveredIds), eq(assignments.status, "delivered")))
+      : [];
+
+    res.json({
+      total: counted?.total ?? 0,
+      page,
+      pageSize,
+      requests: rows.map(({ request, donation }) => {
+        const delivery = deliveries.find((d) => d.donationId === donation.id);
+        return {
+          id: request.id,
+          status: request.status,
+          createdAt: request.createdAt.toISOString(),
+          decidedAt: request.decidedAt?.toISOString() ?? null,
+          deliveredAt: delivery?.deliveredAt?.toISOString() ?? null,
+          volunteer: delivery ? { name: delivery.name } : null,
+          donation: {
+            id: donation.id,
+            title: donation.title,
+            category: donation.category,
+            quantity: Number(donation.quantity),
+            unit: donation.unit,
+            // The address is only for the NGO the donor chose.
+            pickupAddress: request.status === "approved" ? donation.pickupAddress : null,
+            status: donation.status,
+          },
+        };
+      }),
     });
   } catch (err) {
     next(err);

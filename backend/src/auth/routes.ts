@@ -5,7 +5,7 @@ import { userRoles, users } from "../db/schema.js";
 import { badRequest } from "../http.js";
 import { loadUser, requireAuth } from "./middleware.js";
 import { hashPassword, verifyPassword } from "./password.js";
-import { loginSchema, registerSchema } from "./schemas.js";
+import { loginSchema, registerSchema, updateAccountSchema } from "./schemas.js";
 import { COOKIE_NAME, SESSION_MS, signSession } from "./token.js";
 
 export const authRouter = Router();
@@ -92,4 +92,16 @@ authRouter.post("/logout", (_req, res) => {
 
 authRouter.get("/me", requireAuth, (req, res) => {
   res.json({ user: req.user });
+});
+
+/** Change my name. Email and roles are not changed here. */
+authRouter.patch("/me", requireAuth, async (req, res, next) => {
+  try {
+    const parsed = updateAccountSchema.safeParse(req.body);
+    if (!parsed.success) return badRequest(res, parsed.error);
+    await db.update(users).set({ name: parsed.data.name }).where(eq(users.id, req.user!.id));
+    res.json({ user: await loadUser(req.user!.id) });
+  } catch (err) {
+    next(err);
+  }
 });

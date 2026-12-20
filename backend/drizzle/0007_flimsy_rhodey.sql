@@ -1,0 +1,1 @@
+ALTER TABLE "role_applications" ADD COLUMN "is_change" boolean DEFAULT false NOT NULL;

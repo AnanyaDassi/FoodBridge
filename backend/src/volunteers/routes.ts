@@ -1,4 +1,4 @@
-import { and, eq, inArray } from "drizzle-orm";
+import { and, count, desc, eq, inArray, sql } from "drizzle-orm";
 import { Router, type NextFunction, type Response } from "express";
 import { z } from "zod";
 import { requireAuth, requireRole } from "../auth/middleware.js";
@@ -7,7 +7,9 @@ import { db } from "../db/client.js";
 import { assignments, donationRequests, donations, organizations, users, volunteerProfiles } from "../db/schema.js";
 import { assignWaiting, type Tx } from "../domain/assignment.js";
 import { assertTransition } from "../domain/donationStatus.js";
-import { Refusal, badRequest } from "../http.js";
+import { pendingChange, requestChange, withdrawChange } from "../applications/changes.js";
+import { volunteerDetailsSchema } from "../applications/schemas.js";
+import { Refusal, badRequest, pageQuerySchema } from "../http.js";
 import { notify, resolve } from "../notifications/notify.js";
 
 export const volunteersRouter = Router();
@@ -83,6 +85,123 @@ function fail(err: unknown, res: Response, next: NextFunction) {
 volunteersRouter.get("/me", async (req, res, next) => {
   try {
     res.json(await loadHome(db, req.user!.id));
+  } catch (err) {
+    fail(err, res, next);
+  }
+});
+
+function profileJson(p: typeof volunteerProfiles.$inferSelect) {
+  return { phone: p.phone, area: p.area, lat: p.lat, lng: p.lng, vehicle: p.vehicle, idNumber: p.idNumber };
+}
+
+/** The phone number an admin has not approved yet, or null. */
+async function waitingChange(userId: string) {
+  const waiting = await pendingChange(db, userId, "volunteer");
+  if (!waiting) return null;
+  const parsed = volunteerDetailsSchema.safeParse(waiting.details);
+  if (!parsed.success) return null;
+  return { phone: parsed.data.phone, createdAt: waiting.createdAt.toISOString() };
+}
+
+/** All the details I gave, and any change still waiting for an admin, for the settings page. */
+volunteersRouter.get("/profile", async (req, res, next) => {
+  try {
+    const [profile] = await db.select().from(volunteerProfiles).where(eq(volunteerProfiles.userId, req.user!.id));
+    if (!profile) throw new Refusal(409, "No volunteer profile is linked to this account");
+    res.json({ profile: profileJson(profile), pendingChange: await waitingChange(req.user!.id) });
+  } catch (err) {
+    fail(err, res, next);
+  }
+});
+
+/**
+ * Change my details. Everything changes at once except the phone number: a new one is only a
+ * request, and the current one stays in use until an admin approves. Availability is not touched.
+ */
+volunteersRouter.put("/profile", async (req, res, next) => {
+  try {
+    const parsed = volunteerDetailsSchema.safeParse(req.body);
+    if (!parsed.success) return badRequest(res, parsed.error);
+    const d = parsed.data;
+    const userId = req.user!.id;
+
+    const profile = await db.transaction(async (tx) => {
+      const [current] = await tx.select().from(volunteerProfiles).where(eq(volunteerProfiles.userId, userId)).for("update");
+      if (!current) throw new Refusal(409, "No volunteer profile is linked to this account");
+
+      const [updated] = await tx
+        .update(volunteerProfiles)
+        .set({
+          area: d.area,
+          lat: d.lat,
+          lng: d.lng,
+          vehicle: d.vehicle,
+          idNumber: d.idNumber ?? null,
+          updatedAt: new Date(),
+        })
+        .where(eq(volunteerProfiles.id, current.id))
+        .returning();
+
+      if (d.phone !== current.phone) await requestChange(tx, userId, "volunteer", d);
+      else await withdrawChange(tx, userId, "volunteer");
+      return updated!;
+    });
+    res.json({ profile: profileJson(profile), pendingChange: await waitingChange(userId) });
+  } catch (err) {
+    fail(err, res, next);
+  }
+});
+
+/** Pickups I finished or declined, newest first, a page at a time. */
+volunteersRouter.get("/history", async (req, res, next) => {
+  try {
+    const query = pageQuerySchema.safeParse(req.query);
+    if (!query.success) return badRequest(res, query.error);
+    const { page, pageSize } = query.data;
+
+    const where = and(eq(assignments.volunteerUserId, req.user!.id), inArray(assignments.status, ["delivered", "declined"]));
+    const [counted] = await db.select({ total: count() }).from(assignments).where(where);
+
+    const rows = await db
+      .select({ assignment: assignments, donation: donations, donorName: users.name })
+      .from(assignments)
+      .innerJoin(donations, eq(donations.id, assignments.donationId))
+      .innerJoin(users, eq(users.id, donations.donorId))
+      .where(where)
+      .orderBy(desc(sql`coalesce(${assignments.deliveredAt}, ${assignments.declinedAt})`), desc(assignments.id))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize);
+
+    const ids = rows.map((r) => r.donation.id);
+    const ngos = ids.length
+      ? await db
+          .select({ donationId: donationRequests.donationId, name: organizations.name })
+          .from(donationRequests)
+          .innerJoin(organizations, eq(organizations.id, donationRequests.organizationId))
+          .where(and(inArray(donationRequests.donationId, ids), eq(donationRequests.status, "approved")))
+      : [];
+
+    res.json({
+      total: counted?.total ?? 0,
+      page,
+      pageSize,
+      pickups: rows.map(({ assignment, donation, donorName }) => ({
+        id: assignment.id,
+        status: assignment.status,
+        assignedAt: assignment.createdAt.toISOString(),
+        finishedAt: (assignment.deliveredAt ?? assignment.declinedAt)!.toISOString(),
+        donation: {
+          id: donation.id,
+          title: donation.title,
+          category: donation.category,
+          quantity: Number(donation.quantity),
+          unit: donation.unit,
+          pickupAddress: donation.pickupAddress,
+        },
+        donor: { name: donorName },
+        ngo: ngos.find((n) => n.donationId === donation.id) ?? null,
+      })),
+    });
   } catch (err) {
     fail(err, res, next);
   }

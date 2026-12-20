@@ -1,4 +1,4 @@
-import { and, asc, count, eq, gt, inArray, lte, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, gt, inArray, lte, notInArray, sql } from "drizzle-orm";
 import { Router } from "express";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { db } from "../db/client.js";
@@ -11,7 +11,7 @@ import {
   volunteerProfiles,
 } from "../db/schema.js";
 import { ACTIVE_STATUSES } from "../domain/donationStatus.js";
-import { badRequest } from "../http.js";
+import { badRequest, pageQuerySchema } from "../http.js";
 import { availableQuerySchema, createDonationSchema } from "./schemas.js";
 
 export const donationsRouter = Router();
@@ -61,6 +61,59 @@ donationsRouter.post("/", donorOnly, async (req, res, next) => {
       })
       .returning();
     res.status(201).json({ donation: toJson(created!) });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** My finished donations (delivered, cancelled or expired), newest first, a page at a time. */
+donationsRouter.get("/history", donorOnly, async (req, res, next) => {
+  try {
+    const query = pageQuerySchema.safeParse(req.query);
+    if (!query.success) return badRequest(res, query.error);
+    const { page, pageSize } = query.data;
+
+    const where = and(eq(donations.donorId, req.user!.id), notInArray(donations.status, [...ACTIVE_STATUSES]));
+    const [counted] = await db.select({ total: count() }).from(donations).where(where);
+    const rows = await db
+      .select()
+      .from(donations)
+      .where(where)
+      .orderBy(desc(donations.updatedAt), desc(donations.id))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize);
+
+    const ids = rows.map((r) => r.id);
+    const ngos = ids.length
+      ? await db
+          .select({ donationId: donationRequests.donationId, name: organizations.name })
+          .from(donationRequests)
+          .innerJoin(organizations, eq(organizations.id, donationRequests.organizationId))
+          .where(and(inArray(donationRequests.donationId, ids), eq(donationRequests.status, "approved")))
+      : [];
+    const deliveries = ids.length
+      ? await db
+          .select({ donationId: assignments.donationId, name: users.name, deliveredAt: assignments.deliveredAt })
+          .from(assignments)
+          .innerJoin(users, eq(users.id, assignments.volunteerUserId))
+          .where(and(inArray(assignments.donationId, ids), eq(assignments.status, "delivered")))
+      : [];
+
+    res.json({
+      total: counted?.total ?? 0,
+      page,
+      pageSize,
+      donations: rows.map((row) => {
+        const ngo = ngos.find((n) => n.donationId === row.id);
+        const delivery = deliveries.find((d) => d.donationId === row.id);
+        return {
+          ...toJson(row),
+          approvedNgo: ngo ? { name: ngo.name } : null,
+          volunteer: delivery ? { name: delivery.name } : null,
+          finishedAt: (delivery?.deliveredAt ?? row.updatedAt).toISOString(),
+        };
+      }),
+    });
   } catch (err) {
     next(err);
   }

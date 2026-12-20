@@ -124,6 +124,9 @@ export const roleApplications = pgTable(
       .references(() => users.id, { onDelete: "cascade" }),
     role: roleEnum("role").notNull(),
     status: applicationStatusEnum("status").notNull().default("pending"),
+    // True when someone who already has the role asks to change their name, address or phone.
+    // Approving it updates their organization or profile instead of creating one.
+    isChange: boolean("is_change").notNull().default(false),
     // What the applicant told us (NGO name and address, volunteer phone and vehicle, ...).
     // Its shape depends on the role and is checked by the API before saving.
     details: jsonb("details").notNull().default(sql`'{}'::jsonb`),

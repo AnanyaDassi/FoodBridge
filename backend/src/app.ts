@@ -9,6 +9,7 @@ import { donationsRouter } from "./donations/routes.js";
 import { organizationsRouter } from "./organizations/routes.js";
 import { requestsRouter } from "./requests/routes.js";
 import { notificationsRouter } from "./notifications/routes.js";
+import { searchRouter } from "./search/routes.js";
 import { volunteersRouter } from "./volunteers/routes.js";
 
 export function createApp() {
@@ -29,6 +30,7 @@ export function createApp() {
   app.use("/api/organizations", organizationsRouter);
   app.use("/api/requests", requestsRouter);
   app.use("/api/notifications", notificationsRouter);
+  app.use("/api/search", searchRouter);
   app.use("/api/volunteer", volunteersRouter);
 
   // Unknown route -> JSON 404

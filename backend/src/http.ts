@@ -1,5 +1,5 @@
 import type { Response } from "express";
-import type { z } from "zod";
+import { z } from "zod";
 
 /** Answer 400 with one message per field, e.g. { fields: { email: "Enter a valid email address." } }. */
 export function badRequest(res: Response, error: z.ZodError) {
@@ -20,3 +20,9 @@ export class Refusal extends Error {
     super(message);
   }
 }
+
+/** Finished items are listed a page at a time. */
+export const pageQuerySchema = z.object({
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(10),
+});

@@ -34,12 +34,22 @@ adminRouter.get("/applications", async (req, res, next) => {
         role: roleApplications.role,
         details: roleApplications.details,
         createdAt: roleApplications.createdAt,
+        isChange: roleApplications.isChange,
+        orgName: organizations.name,
+        orgAddress: organizations.address,
+        orgLat: organizations.lat,
+        orgLng: organizations.lng,
+        orgPhone: organizations.phone,
+        volunteerPhone: volunteerProfiles.phone,
         applicantId: users.id,
         applicantName: users.name,
         applicantEmail: users.email,
       })
       .from(roleApplications)
       .innerJoin(users, eq(users.id, roleApplications.userId))
+      // For a change request: what the person has now, to compare with what they ask for.
+      .leftJoin(organizations, eq(organizations.ownerUserId, roleApplications.userId))
+      .leftJoin(volunteerProfiles, eq(volunteerProfiles.userId, roleApplications.userId))
       .where(where)
       .orderBy(asc(roleApplications.createdAt), asc(roleApplications.id))
       .limit(pageSize)
@@ -54,6 +64,12 @@ adminRouter.get("/applications", async (req, res, next) => {
         role: row.role,
         details: row.details,
         createdAt: row.createdAt.toISOString(),
+        isChange: row.isChange,
+        current: !row.isChange
+          ? null
+          : row.role === "ngo"
+            ? { name: row.orgName, address: row.orgAddress, lat: row.orgLat, lng: row.orgLng, phone: row.orgPhone }
+            : { phone: row.volunteerPhone },
         applicant: { id: row.applicantId, name: row.applicantName, email: row.applicantEmail },
       })),
     });
@@ -92,6 +108,44 @@ adminRouter.post("/applications/:id/approve", async (req, res, next) => {
       if (!app) {
         const [existing] = await tx.select({ id: roleApplications.id }).from(roleApplications).where(eq(roleApplications.id, id));
         throw new Refusal(existing ? 409 : 404, existing ? "This application was already decided." : "Application not found");
+      }
+
+      if (app.isChange) {
+        // Someone who already has the role is changing their details: update them, nothing new to create.
+        if (app.role === "ngo") {
+          const details = ngoDetailsSchema.safeParse(app.details);
+          if (!details.success) throw new Refusal(422, "This request is missing required details. Reject it instead.");
+          const [updated] = await tx
+            .update(organizations)
+            .set({
+              name: details.data.name,
+              address: details.data.address,
+              lat: details.data.lat,
+              lng: details.data.lng,
+              phone: details.data.phone,
+              updatedAt: new Date(),
+            })
+            .where(eq(organizations.ownerUserId, app.userId))
+            .returning({ id: organizations.id });
+          if (!updated) throw new Refusal(409, "This person no longer has an organization. Reject it instead.");
+        } else {
+          const details = volunteerDetailsSchema.safeParse(app.details);
+          if (!details.success) throw new Refusal(422, "This request is missing required details. Reject it instead.");
+          const [updated] = await tx
+            .update(volunteerProfiles)
+            .set({ phone: details.data.phone, updatedAt: new Date() })
+            .where(eq(volunteerProfiles.userId, app.userId))
+            .returning({ id: volunteerProfiles.id });
+          if (!updated) throw new Refusal(409, "This person no longer has a volunteer profile. Reject it instead.");
+        }
+        await resolve(tx, ["application_waiting"], app.id);
+        await notify(tx, app.userId, {
+          type: "application_decided",
+          message: `Your change to your ${app.role === "ngo" ? "NGO details" : "phone number"} was approved.`,
+          link: "/settings",
+          refId: app.id,
+        });
+        return;
       }
 
       if (app.role === "ngo") {
@@ -183,14 +237,23 @@ adminRouter.post("/applications/:id/reject", async (req, res, next) => {
         rejectionReason: parsed.data.reason,
       })
       .where(and(eq(roleApplications.id, id), eq(roleApplications.status, "pending")))
-      .returning({ id: roleApplications.id, userId: roleApplications.userId, role: roleApplications.role });
+      .returning({
+        id: roleApplications.id,
+        userId: roleApplications.userId,
+        role: roleApplications.role,
+        isChange: roleApplications.isChange,
+      });
 
     if (updated) {
       await resolve(db, ["application_waiting"], updated.id);
+      const subject = updated.role === "ngo" ? "NGO" : "volunteer";
       await notify(db, updated.userId, {
         type: "application_decided",
-        message: `Your ${updated.role === "ngo" ? "NGO" : "volunteer"} application was rejected: ${parsed.data.reason}`.slice(0, 300),
-        link: updated.role === "ngo" ? "/ngo" : "/volunteer",
+        message: (updated.isChange
+          ? `Your change to your ${updated.role === "ngo" ? "NGO details" : "phone number"} was rejected: ${parsed.data.reason}`
+          : `Your ${subject} application was rejected: ${parsed.data.reason}`
+        ).slice(0, 300),
+        link: updated.isChange ? "/settings" : updated.role === "ngo" ? "/ngo" : "/volunteer",
         refId: updated.id,
       });
     }
