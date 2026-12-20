@@ -4,13 +4,13 @@ import {
   EMPTY_VOLUNTEER_FORM,
   VEHICLES,
   applyAsVolunteer,
-  formatDate,
   getMyApplication,
   validateVolunteerForm,
   type MyApplication,
   type VolunteerForm,
 } from '../lib/applications.ts'
 import { withCountryCode } from '../lib/phone.ts'
+import { formatDate } from '../lib/format.ts'
 import { PendingCard, RejectedCard } from './ApplicationStatus.tsx'
 import Field from './Field.tsx'
 import LocationFields from './LocationFields.tsx'

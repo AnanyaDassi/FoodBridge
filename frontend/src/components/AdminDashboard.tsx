@@ -2,11 +2,12 @@ import { Fragment, useEffect, useState } from 'react'
 import {
   PAGE_SIZE,
   VEHICLES,
-  formatDate,
   listPendingApplications,
   type Application,
 } from '../lib/applications.ts'
+import { formatDate } from '../lib/format.ts'
 import DecisionDialog from './DecisionDialog.tsx'
+import Pager from './Pager.tsx'
 
 type AppRole = 'ngo' | 'volunteer'
 
@@ -84,10 +85,6 @@ export default function AdminDashboard() {
     setLoadError('')
     setLoading(true)
   }
-
-  const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
-  const first = (page - 1) * PAGE_SIZE + 1
-  const last = Math.min(page * PAGE_SIZE, total)
 
   return (
     <>
@@ -221,32 +218,7 @@ export default function AdminDashboard() {
             </table>
           </div>
 
-          <nav className="pager" aria-label="Pages">
-            <span>
-              {first}–{last} of {total}
-            </span>
-            <span className="pager-buttons">
-              <button
-                type="button"
-                className="button small"
-                disabled={page <= 1}
-                onClick={() => setPage(page - 1)}
-              >
-                Previous
-              </button>
-              <span>
-                Page {page} of {pageCount}
-              </span>
-              <button
-                type="button"
-                className="button small"
-                disabled={page >= pageCount}
-                onClick={() => setPage(page + 1)}
-              >
-                Next
-              </button>
-            </span>
-          </nav>
+          <Pager page={page} total={total} pageSize={PAGE_SIZE} onPage={setPage} />
         </>
       )}
 

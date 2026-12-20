@@ -3,13 +3,13 @@ import { ApiError } from '../lib/api.ts'
 import {
   EMPTY_NGO_FORM,
   applyAsNgo,
-  formatDate,
   getMyApplication,
   validateNgoForm,
   type MyApplication,
   type NgoForm,
 } from '../lib/applications.ts'
 import { withCountryCode } from '../lib/phone.ts'
+import { formatDate } from '../lib/format.ts'
 import { PendingCard, RejectedCard } from './ApplicationStatus.tsx'
 import Field from './Field.tsx'
 import LocationFields from './LocationFields.tsx'

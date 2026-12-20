@@ -1181,6 +1181,16 @@ form button.primary {
   background: #fde9cf;
 }
 
+.status[data-status='request-pending'] {
+  color: #8a4a05;
+  background: #fde9cf;
+}
+
+.status[data-status='request-declined'] {
+  color: #5a665f;
+  background: #ebe8e0;
+}
+
 .status[data-status='assigned'],
 .status[data-status='picked_up'] {
   color: #1d4a7a;
@@ -1655,4 +1665,116 @@ dialog.modal.narrow {
 
 .status-card p {
   margin: 0.25rem 0 0;
+}
+
+/* ---- NGO: available donations and requests ---- */
+
+.ngo-section {
+  margin-top: 2rem;
+}
+
+.section-hint {
+  margin: -0.4rem 0 1rem;
+}
+
+.distance {
+  flex: none;
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.card-actions {
+  margin-top: 0.8rem;
+}
+
+.request-list {
+  margin: 0.8rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.request-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.8rem 1.2rem;
+  padding: 0.95rem 0;
+  border-top: 1px solid var(--border);
+}
+
+.request-info {
+  display: flex;
+  flex: 1 1 14rem;
+  flex-direction: column;
+  gap: 0.15rem;
+  min-width: 0;
+}
+
+.request-info strong {
+  font-size: 1.02rem;
+}
+
+.request-info span {
+  font-size: 0.92rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.request-actions {
+  display: flex;
+  flex: none;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 0.35rem;
+}
+
+.request-ask {
+  font-size: 0.85rem;
+  font-weight: 600;
+}
+
+.request-row:first-child {
+  border-top: 0;
+}
+
+.filter-menu {
+  position: relative;
+}
+
+.filter-button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.filter-button .count-badge {
+  margin-left: 0.1rem;
+  padding: 0 0.45rem;
+  font-size: 0.8rem;
+}
+
+.filter-panel {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 20;
+  width: min(19rem, 86vw);
+  padding: 1rem 1.1rem 0.9rem;
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgb(20 40 30 / 0.18);
+}
+
+.filter-foot {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+}
+
+.list-count {
+  margin: 0 0 0.8rem;
 }

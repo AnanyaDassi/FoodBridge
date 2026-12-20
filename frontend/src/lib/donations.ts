@@ -30,6 +30,11 @@ export const STATUS_LABELS: Record<string, string> = {
   expired: 'Expired',
 }
 
+export const categoryLabel = (value: string) =>
+  CATEGORIES.find((c) => c.value === value)?.label ?? value
+export const unitLabel = (value: string) =>
+  UNITS.find((u) => u.value === value)?.label.toLowerCase() ?? value
+
 export type Donation = {
   id: string
   title: string
@@ -43,6 +48,9 @@ export type Donation = {
   pickupLng: number
   status: string
   createdAt: string
+  // Only in the donor's own list:
+  pendingRequests?: number
+  approvedNgo?: { name: string; phone: string } | null
 }
 
 /** What the form holds. Everything is text, because that is what inputs give us. */

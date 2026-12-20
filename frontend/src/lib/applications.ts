@@ -34,12 +34,6 @@ export const VEHICLES: { value: Vehicle; label: string }[] = [
   { value: 'van', label: 'Van' },
 ]
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
-
-export function formatDate(iso: string) {
-  return dateFormat.format(new Date(iso))
-}
-
 export const PAGE_SIZE = 10
 
 export function listPendingApplications(role: 'ngo' | 'volunteer', page: number) {

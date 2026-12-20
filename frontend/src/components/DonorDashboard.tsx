@@ -1,11 +1,14 @@
 import { useEffect, useState } from 'react'
-import { CATEGORIES, STATUS_LABELS, UNITS, listMyDonations, type Donation } from '../lib/donations.ts'
+import {
+  STATUS_LABELS,
+  categoryLabel,
+  listMyDonations,
+  unitLabel,
+  type Donation,
+} from '../lib/donations.ts'
+import { formatDate } from '../lib/format.ts'
 import AddDonationDialog from './AddDonationDialog.tsx'
-
-const categoryLabel = (value: string) => CATEGORIES.find((c) => c.value === value)?.label ?? value
-const unitLabel = (value: string) => UNITS.find((u) => u.value === value)?.label.toLowerCase() ?? value
-
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+import RequestsDialog from './RequestsDialog.tsx'
 
 /** The donor's page: an "Add donation" button and the list of their active donations. */
 export default function DonorDashboard() {
@@ -13,6 +16,8 @@ export default function DonorDashboard() {
   const [loading, setLoading] = useState(true)
   const [loadError, setLoadError] = useState('')
   const [adding, setAdding] = useState(false)
+  const [reviewing, setReviewing] = useState<Donation | null>(null)
+  const [message, setMessage] = useState('')
   const [reloadKey, setReloadKey] = useState(0)
 
   useEffect(() => {
@@ -43,6 +48,12 @@ export default function DonorDashboard() {
         </button>
       </div>
 
+      {message && (
+        <p className="notice" role="status">
+          {message}
+        </p>
+      )}
+
       {loading ? null : loadError ? (
         <p className="error" role="alert">
           {loadError}
@@ -66,15 +77,45 @@ export default function DonorDashboard() {
                 {d.quantity} {unitLabel(d.unit)} · {categoryLabel(d.category)}
               </p>
               <p>
-                <strong>Expires</strong> {dateFormat.format(new Date(d.expiresAt))}
+                <strong>Expires</strong> {formatDate(d.expiresAt)}
               </p>
               <p>
                 <strong>Pickup</strong> {d.pickupAddress}
               </p>
               {d.notes && <p className="hint">{d.notes}</p>}
+              {d.approvedNgo && (
+                <p>
+                  <strong>Going to</strong> {d.approvedNgo.name} · {d.approvedNgo.phone}
+                </p>
+              )}
+              {d.status === 'requested' && !!d.pendingRequests && (
+                <div className="card-actions">
+                  <button
+                    type="button"
+                    className="button small approve"
+                    onClick={() => setReviewing(d)}
+                  >
+                    Review {d.pendingRequests} {d.pendingRequests === 1 ? 'request' : 'requests'}
+                  </button>
+                </div>
+              )}
             </li>
           ))}
         </ul>
+      )}
+
+      {reviewing && (
+        <RequestsDialog
+          donationId={reviewing.id}
+          donationTitle={reviewing.title}
+          onClose={() => setReviewing(null)}
+          onRejected={() => setReloadKey((k) => k + 1)}
+          onApproved={(text) => {
+            setReviewing(null)
+            setMessage(text)
+            setReloadKey((k) => k + 1)
+          }}
+        />
       )}
 
       {adding && (
