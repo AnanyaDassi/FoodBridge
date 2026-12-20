@@ -1,11 +1,24 @@
 import { Fragment, useEffect, useState } from 'react'
-import { PAGE_SIZE, listPendingApplications, type Application } from '../lib/applications.ts'
+import {
+  PAGE_SIZE,
+  VEHICLES,
+  formatDate,
+  listPendingApplications,
+  type Application,
+} from '../lib/applications.ts'
 import DecisionDialog from './DecisionDialog.tsx'
 
-const dateFormat = new Intl.DateTimeFormat(undefined, { dateStyle: 'medium', timeStyle: 'short' })
+type AppRole = 'ngo' | 'volunteer'
 
-/** The admin's page: NGO applications waiting for a decision, ten to a page. */
+const TABS: { role: AppRole; label: string; empty: string }[] = [
+  { role: 'ngo', label: 'NGOs', empty: 'No NGO applications are waiting.' },
+  { role: 'volunteer', label: 'Volunteers', empty: 'No volunteer applications are waiting.' },
+]
+
+/** The admin's page: NGO and volunteer applications waiting for a decision, ten to a page. */
 export default function AdminDashboard() {
+  const [role, setRole] = useState<AppRole>('ngo')
+  const [counts, setCounts] = useState<Partial<Record<AppRole, number>>>({})
   const [applications, setApplications] = useState<Application[]>([])
   const [total, setTotal] = useState(0)
   const [page, setPage] = useState(1)
@@ -21,7 +34,7 @@ export default function AdminDashboard() {
 
   useEffect(() => {
     let cancelled = false
-    listPendingApplications('ngo', page)
+    listPendingApplications(role, page)
       .then((data) => {
         if (cancelled) return
         // After deciding the last item of a page, step back to the previous page.
@@ -42,7 +55,35 @@ export default function AdminDashboard() {
     return () => {
       cancelled = true
     }
-  }, [page, reloadKey])
+  }, [role, page, reloadKey])
+
+  // How many are waiting in each tab, so the admin sees work in the other tab too.
+  useEffect(() => {
+    let cancelled = false
+    Promise.all(TABS.map((tab) => listPendingApplications(tab.role, 1)))
+      .then((results) => {
+        if (cancelled) return
+        setCounts({ ngo: results[0]!.total, volunteer: results[1]!.total })
+      })
+      .catch(() => {
+        // The tabs just show no number; the list itself reports its own errors.
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [reloadKey])
+
+  function chooseTab(next: AppRole) {
+    if (next === role) return
+    setRole(next)
+    setPage(1)
+    setApplications([])
+    setTotal(0)
+    setOpenId(null)
+    setMessage('')
+    setLoadError('')
+    setLoading(true)
+  }
 
   const pageCount = Math.max(1, Math.ceil(total / PAGE_SIZE))
   const first = (page - 1) * PAGE_SIZE + 1
@@ -51,10 +92,25 @@ export default function AdminDashboard() {
   return (
     <>
       <div className="page-head">
-        <h2>
-          Pending NGO applications
-          {!loading && !loadError && <span className="count-badge">{total}</span>}
-        </h2>
+        <h2>Pending applications</h2>
+      </div>
+
+      <div className="tabs" role="tablist" aria-label="Application type">
+        {TABS.map((tab) => (
+          <button
+            key={tab.role}
+            type="button"
+            role="tab"
+            aria-selected={tab.role === role}
+            className="tab"
+            onClick={() => chooseTab(tab.role)}
+          >
+            {tab.label}
+            {counts[tab.role] !== undefined && (
+              <span className="count-badge">{counts[tab.role]}</span>
+            )}
+          </button>
+        ))}
       </div>
 
       {message && (
@@ -69,7 +125,7 @@ export default function AdminDashboard() {
         </p>
       ) : applications.length === 0 ? (
         <div className="empty">
-          <p>No NGO applications are waiting.</p>
+          <p>{TABS.find((tab) => tab.role === role)!.empty}</p>
         </div>
       ) : (
         <>
@@ -77,8 +133,8 @@ export default function AdminDashboard() {
             <table className="data-table">
               <thead>
                 <tr>
-                  <th scope="col">NGO</th>
-                  <th scope="col">Applicant</th>
+                  <th scope="col">{role === 'ngo' ? 'NGO' : 'Volunteer'}</th>
+                  <th scope="col">{role === 'ngo' ? 'Applicant' : 'Area'}</th>
                   <th scope="col">Applied</th>
                   <th scope="col">
                     <span className="sr-only">Actions</span>
@@ -101,14 +157,14 @@ export default function AdminDashboard() {
                             <span className="row-caret" aria-hidden="true">
                               {open ? '▾' : '▸'}
                             </span>
-                            {a.details.name ?? 'Unnamed NGO'}
+                            {role === 'ngo' ? (a.details.name ?? 'Unnamed NGO') : a.applicant.name}
                           </button>
                         </td>
                         <td>
-                          {a.applicant.name}
+                          {role === 'ngo' ? a.applicant.name : (a.details.area ?? '—')}
                           <span className="cell-sub">{a.applicant.email}</span>
                         </td>
-                        <td className="nowrap">{dateFormat.format(new Date(a.createdAt))}</td>
+                        <td className="nowrap">{formatDate(a.createdAt)}</td>
                         <td>
                           <div className="row-actions">
                             <button
@@ -131,14 +187,30 @@ export default function AdminDashboard() {
                       {open && (
                         <tr className="detail-row">
                           <td colSpan={4}>
-                            <dl className="details">
-                              <dt>Address</dt>
-                              <dd>{a.details.address ?? '—'}</dd>
-                              <dt>Phone</dt>
-                              <dd>{a.details.phone ?? '—'}</dd>
-                              <dt>Registration</dt>
-                              <dd>{a.details.registrationNumber ?? '—'}</dd>
-                            </dl>
+                            {role === 'ngo' ? (
+                              <dl className="details">
+                                <dt>Address</dt>
+                                <dd>{a.details.address ?? '—'}</dd>
+                                <dt>Phone</dt>
+                                <dd>{a.details.phone ?? '—'}</dd>
+                                <dt>Registration</dt>
+                                <dd>{a.details.registrationNumber ?? '—'}</dd>
+                              </dl>
+                            ) : (
+                              <dl className="details">
+                                <dt>Phone</dt>
+                                <dd>{a.details.phone ?? '—'}</dd>
+                                <dt>Area</dt>
+                                <dd>{a.details.area ?? '—'}</dd>
+                                <dt>Travels by</dt>
+                                <dd>
+                                  {VEHICLES.find((v) => v.value === a.details.vehicle)?.label ??
+                                    '—'}
+                                </dd>
+                                <dt>ID number</dt>
+                                <dd>{a.details.idNumber ?? '—'}</dd>
+                              </dl>
+                            )}
                           </td>
                         </tr>
                       )}

@@ -20,7 +20,8 @@ export default function DecisionDialog({
   const [reasonError, setReasonError] = useState('')
   const [formError, setFormError] = useState('')
   const [busy, setBusy] = useState(false)
-  const name = application.details.name ?? 'this NGO'
+  const isNgo = application.role === 'ngo'
+  const name = isNgo ? (application.details.name ?? 'this NGO') : application.applicant.name
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -72,13 +73,25 @@ export default function DecisionDialog({
         <div className="modal-body">
           {decision === 'approve' ? (
             <p>
-              Approve <strong>{name}</strong>? {application.applicant.name} will get the NGO role
-              and {name} will be added as an organization. They will be able to request donations.
+              {isNgo ? (
+                <>
+                  Approve <strong>{name}</strong>? {application.applicant.name} will get the NGO
+                  role and {name} will be added as an organization. They will be able to request
+                  donations.
+                </>
+              ) : (
+                <>
+                  Approve <strong>{name}</strong> as a volunteer? They will get the Volunteer role
+                  and a volunteer profile with the details they sent. They will be able to pick up
+                  donations.
+                </>
+              )}
             </p>
           ) : (
             <>
               <p>
-                Reject <strong>{name}</strong>? {application.applicant.name} can apply again later.
+                Reject <strong>{name}</strong>? {isNgo ? application.applicant.name : 'They'} can
+                apply again later.
               </p>
               <Field label="Reason (shown to the applicant)" error={reasonError}>
                 {(props) => (

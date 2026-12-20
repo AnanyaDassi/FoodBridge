@@ -1358,6 +1358,39 @@ dialog.modal form {
 
 /* ---- Admin: applications table ---- */
 
+.tabs {
+  display: flex;
+  gap: 0.4rem;
+  margin: 0 0 1rem;
+  border-bottom: 1.5px solid var(--field-border);
+}
+
+.tab {
+  margin-bottom: -1.5px;
+  padding: 0.55rem 0.9rem;
+  font: inherit;
+  font-weight: 600;
+  color: var(--muted);
+  background: none;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  cursor: pointer;
+}
+
+.tab:hover {
+  color: var(--accent-strong);
+}
+
+.tab[aria-selected='true'] {
+  color: var(--accent-strong);
+  border-bottom-color: var(--accent-strong);
+}
+
+.tab:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
 .table-wrap {
   overflow-x: auto;
   background: var(--surface);
