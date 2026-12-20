@@ -88,6 +88,11 @@ export default function DonorDashboard() {
                   <strong>Going to</strong> {d.approvedNgo.name} · {d.approvedNgo.phone}
                 </p>
               )}
+              {d.volunteer && (
+                <p>
+                  <strong>Volunteer</strong> {d.volunteer.name} · {d.volunteer.phone}
+                </p>
+              )}
               {d.status === 'requested' && !!d.pendingRequests && (
                 <div className="card-actions">
                   <button

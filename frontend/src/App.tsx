@@ -4,6 +4,7 @@ import ApiStatus from './components/ApiStatus.tsx'
 import DonorDashboard from './components/DonorDashboard.tsx'
 import NgoApply from './components/NgoApply.tsx'
 import VolunteerApply from './components/VolunteerApply.tsx'
+import VolunteerDashboard from './components/VolunteerDashboard.tsx'
 import NgoDashboard from './components/NgoDashboard.tsx'
 import NotificationBell from './components/NotificationBell.tsx'
 import SearchBar from './components/SearchBar.tsx'
@@ -43,7 +44,11 @@ const routes = (
     />
     <Route
       path="/volunteer"
-      element={<RolePage role="volunteer" hideTitle fallback={<VolunteerApply />} />}
+      element={
+        <RolePage role="volunteer" hideTitle fallback={<VolunteerApply />}>
+          <VolunteerDashboard />
+        </RolePage>
+      }
     />
     <Route
       path="/admin"

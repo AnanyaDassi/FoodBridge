@@ -51,6 +51,7 @@ export type Donation = {
   // Only in the donor's own list:
   pendingRequests?: number
   approvedNgo?: { name: string; phone: string } | null
+  volunteer?: { name: string; phone: string } | null
 }
 
 /** What the form holds. Everything is text, because that is what inputs give us. */

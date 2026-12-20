@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { categoryLabel, unitLabel } from '../lib/donations.ts'
+import { STATUS_LABELS, categoryLabel, unitLabel } from '../lib/donations.ts'
 import { formatDate } from '../lib/format.ts'
 import { REQUEST_LABELS, listMyRequests, type MyRequest } from '../lib/requests.ts'
 
@@ -70,11 +70,23 @@ export default function MyRequests({ reloadKey }: { reloadKey: number }) {
                     )}
                   </td>
                   {/* The address is shared only once the donor has said yes. */}
-                  <td>{r.status === 'approved' ? r.donation.pickupAddress : '—'}</td>
+                  <td>
+                    {r.status === 'approved' ? r.donation.pickupAddress : '—'}
+                    {r.volunteer && (
+                      <span className="cell-sub">
+                        Volunteer: {r.volunteer.name} · {r.volunteer.phone}
+                      </span>
+                    )}
+                  </td>
                   <td>
                     <span className="status" data-status={`request-${r.status}`}>
                       {REQUEST_LABELS[r.status]}
                     </span>
+                    {r.status === 'approved' && (
+                      <span className="cell-sub">
+                        {STATUS_LABELS[r.donation.status] ?? r.donation.status}
+                      </span>
+                    )}
                   </td>
                 </tr>
               ))}

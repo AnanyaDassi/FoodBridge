@@ -74,8 +74,13 @@ export default function RequestsDialog({
     setFormError('')
     try {
       if (action === 'approve') {
-        await approveRequest(request.id)
-        onApproved(`${donationTitle} will go to ${request.ngo.name}.`)
+        const result = await approveRequest(request.id)
+        onApproved(
+          `${donationTitle} will go to ${request.ngo.name}. ` +
+            (result.volunteerAssigned
+              ? 'A volunteer has been assigned to pick it up.'
+              : 'A volunteer will be assigned as soon as one is available.'),
+        )
         return
       }
       await rejectRequest(request.id)

@@ -51,6 +51,8 @@ export type MyRequest = {
   status: RequestStatus
   createdAt: string
   decidedAt: string | null
+  /** Who is collecting the food, once the donor approved and a volunteer was found. */
+  volunteer: { name: string; phone: string } | null
   donation: {
     id: string
     title: string
@@ -85,7 +87,10 @@ export function listRequestsForDonation(donationId: string, page: number) {
 }
 
 export function approveRequest(requestId: string) {
-  return api<{ status: 'approved' }>(`/api/requests/${requestId}/approve`, { method: 'POST' })
+  return api<{ status: 'approved'; volunteerAssigned: boolean }>(
+    `/api/requests/${requestId}/approve`,
+    { method: 'POST' },
+  )
 }
 
 export function rejectRequest(requestId: string) {
