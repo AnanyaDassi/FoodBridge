@@ -8,6 +8,27 @@
       "when": 1797719385627,
       "tag": "0000_bumpy_cannonball",
       "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "7",
+      "when": 1797750960362,
+      "tag": "0001_graceful_khan",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1797752370093,
+      "tag": "0002_next_ultimates",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1797756164892,
+      "tag": "0003_chemical_dreadnoughts",
+      "breakpoints": true
     }
   ]
 }

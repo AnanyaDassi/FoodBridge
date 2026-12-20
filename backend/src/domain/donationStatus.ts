@@ -11,6 +11,15 @@ export const DONATION_STATUSES = [
 
 export type DonationStatus = (typeof DONATION_STATUSES)[number];
 
+/** Not finished yet: still listed, or on its way. The rest (delivered, cancelled, expired) are history. */
+export const ACTIVE_STATUSES: readonly DonationStatus[] = [
+  "available",
+  "requested",
+  "approved",
+  "assigned",
+  "picked_up",
+];
+
 /**
  * The single source of truth for legal donation status transitions.
  *

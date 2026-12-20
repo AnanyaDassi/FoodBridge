@@ -1,5 +1,19 @@
 import { sql } from "drizzle-orm";
-import { check, pgEnum, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import {
+  check,
+  doublePrecision,
+  index,
+  jsonb,
+  numeric,
+  pgEnum,
+  pgTable,
+  primaryKey,
+  text,
+  timestamp,
+  uniqueIndex,
+  uuid,
+} from "drizzle-orm/pg-core";
+import { DONATION_STATUSES } from "../domain/donationStatus.js";
 
 export const ROLES = ["donor", "ngo", "volunteer", "admin"] as const;
 export type Role = (typeof ROLES)[number];
@@ -36,4 +50,161 @@ export const userRoles = pgTable(
   },
   // The pair is unique: nobody gets the same role twice.
   (t) => [primaryKey({ columns: [t.userId, t.role] })],
+);
+
+export const FOOD_CATEGORIES = [
+  "cooked_meals",
+  "bakery",
+  "fruits_vegetables",
+  "dairy",
+  "packaged",
+  "beverages",
+  "other",
+] as const;
+export type FoodCategory = (typeof FOOD_CATEGORIES)[number];
+
+export const QUANTITY_UNITS = ["plates", "kg", "packs", "litres", "items"] as const;
+export type QuantityUnit = (typeof QUANTITY_UNITS)[number];
+
+export const foodCategoryEnum = pgEnum("food_category", FOOD_CATEGORIES);
+export const quantityUnitEnum = pgEnum("quantity_unit", QUANTITY_UNITS);
+// Same list as the status rules in domain/donationStatus.ts, so the two cannot drift apart.
+export const donationStatusEnum = pgEnum("donation_status", DONATION_STATUSES);
+
+/** One row per food donation a donor lists. */
+export const donations = pgTable(
+  "donations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // Who listed it. Restrict: a user with donations cannot be deleted, so history stays.
+    donorId: uuid("donor_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    title: text("title").notNull(),
+    notes: text("notes"),
+    category: foodCategoryEnum("category").notNull(),
+    quantity: numeric("quantity", { precision: 10, scale: 2 }).notNull(),
+    unit: quantityUnitEnum("unit").notNull(),
+    // After this moment the food should no longer be collected.
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    pickupAddress: text("pickup_address").notNull(),
+    pickupLat: doublePrecision("pickup_lat").notNull(),
+    pickupLng: doublePrecision("pickup_lng").notNull(),
+    status: donationStatusEnum("status").notNull().default("available"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("donations_title_length", sql`char_length(${t.title}) between 1 and 100`),
+    check("donations_quantity_positive", sql`${t.quantity} > 0`),
+    check("donations_lat_range", sql`${t.pickupLat} between -90 and 90`),
+    check("donations_lng_range", sql`${t.pickupLng} between -180 and 180`),
+    // "My donations"
+    index("donations_donor_idx").on(t.donorId),
+    // "What is available, soonest expiry first"
+    index("donations_status_expiry_idx").on(t.status, t.expiresAt),
+  ],
+);
+
+export const APPLICATION_STATUSES = ["pending", "approved", "rejected"] as const;
+export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
+export const applicationStatusEnum = pgEnum("application_status", APPLICATION_STATUSES);
+
+/**
+ * A request for a role that needs an admin's approval (ngo or volunteer).
+ * The role is added to user_roles only when an application is approved.
+ */
+export const roleApplications = pgTable(
+  "role_applications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    role: roleEnum("role").notNull(),
+    status: applicationStatusEnum("status").notNull().default("pending"),
+    // What the applicant told us (NGO name and address, volunteer phone and vehicle, ...).
+    // Its shape depends on the role and is checked by the API before saving.
+    details: jsonb("details").notNull().default(sql`'{}'::jsonb`),
+    reviewedBy: uuid("reviewed_by").references(() => users.id, { onDelete: "set null" }),
+    reviewedAt: timestamp("reviewed_at", { withTimezone: true }),
+    rejectionReason: text("rejection_reason"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    // Only ngo and volunteer need approval. Donors join at once and admins are never self-assigned.
+    check("role_applications_role", sql`${t.role} in ('ngo', 'volunteer')`),
+    // Pending means nobody has decided yet; anything else has a decision time.
+    check("role_applications_reviewed", sql`(${t.status} = 'pending') = (${t.reviewedAt} is null)`),
+    // A rejection always says why.
+    check(
+      "role_applications_reject_reason",
+      sql`${t.status} <> 'rejected' or ${t.rejectionReason} is not null`,
+    ),
+    // At most one waiting application per person and role. A rejected one does not block a new try.
+    uniqueIndex("role_applications_one_pending")
+      .on(t.userId, t.role)
+      .where(sql`${t.status} = 'pending'`),
+    // The admin's list: pending first, oldest first.
+    index("role_applications_status_idx").on(t.status, t.createdAt),
+  ],
+);
+
+/** An approved NGO. One per login: the owner is the user who logs in for the NGO. */
+export const organizations = pgTable(
+  "organizations",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    ownerUserId: uuid("owner_user_id")
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: "restrict" }),
+    name: text("name").notNull(),
+    address: text("address").notNull(),
+    lat: doublePrecision("lat").notNull(),
+    lng: doublePrecision("lng").notNull(),
+    phone: text("phone").notNull(),
+    registrationNumber: text("registration_number"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("organizations_name_length", sql`char_length(${t.name}) between 1 and 150`),
+    check("organizations_lat_range", sql`${t.lat} between -90 and 90`),
+    check("organizations_lng_range", sql`${t.lng} between -180 and 180`),
+  ],
+);
+
+export const VEHICLE_TYPES = ["walking", "bike", "car", "van"] as const;
+export type VehicleType = (typeof VEHICLE_TYPES)[number];
+export const vehicleTypeEnum = pgEnum("vehicle_type", VEHICLE_TYPES);
+
+/** An approved volunteer's details. Created when an admin approves their application. */
+export const volunteerProfiles = pgTable(
+  "volunteer_profiles",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // One profile per login. It goes away with the account.
+    userId: uuid("user_id")
+      .notNull()
+      .unique()
+      .references(() => users.id, { onDelete: "cascade" }),
+    phone: text("phone").notNull(),
+    // The city or area they cover, as text people can read.
+    area: text("area").notNull(),
+    // Home location, used to find pickups near them.
+    lat: doublePrecision("lat").notNull(),
+    lng: doublePrecision("lng").notNull(),
+    vehicle: vehicleTypeEnum("vehicle").notNull(),
+    // Optional ID number the admin can check.
+    idNumber: text("id_number"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("volunteer_profiles_phone_length", sql`char_length(${t.phone}) between 1 and 30`),
+    check("volunteer_profiles_area_length", sql`char_length(${t.area}) between 1 and 100`),
+    check("volunteer_profiles_lat_range", sql`${t.lat} between -90 and 90`),
+    check("volunteer_profiles_lng_range", sql`${t.lng} between -180 and 180`),
+  ],
 );
