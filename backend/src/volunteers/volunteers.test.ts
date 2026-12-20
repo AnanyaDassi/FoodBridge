@@ -88,6 +88,8 @@ async function approvedDonation(donor: Person, ngo: Person, title = "Rice") {
 const statusOf = async (id: string) =>
   (await db.select({ s: donations.status }).from(donations).where(eq(donations.id, id)))[0]!.s;
 const currentOf = async (v: Person) => (await v.agent.get("/api/volunteer/me")).body.current;
+/** The volunteer says yes to the pickup they were offered. */
+const accept = (v: Person, assignmentId: string) => v.agent.post(`/api/volunteer/assignments/${assignmentId}/accept`);
 
 describe("volunteer access and availability", () => {
   it("needs a login and the volunteer role", async () => {
@@ -137,9 +139,15 @@ describe("assignment when the donor approves", () => {
       donor: { name: "Donor" },
       ngo: { name: "Helper NGO", address: "Helper NGO street", phone: "+91 90000 00000" },
     });
+    expect(job.route).toBeNull(); // an offer shows the distance, not where to go
     expect(await currentOf(far)).toBeNull();
     expect(await currentOf(off)).toBeNull();
 
+    // Until the volunteer says yes, nobody is told who is coming.
+    expect((await donor.agent.get("/api/donations/mine")).body.donations[0].volunteer).toBeNull();
+    expect((await ngo.agent.get("/api/requests/mine")).body.requests[0].volunteer).toBeNull();
+
+    expect((await accept(near, job.id)).status).toBe(200);
     const mine = await donor.agent.get("/api/donations/mine");
     expect(mine.body.donations[0]).toMatchObject({ status: "assigned", volunteer: { name: "Near Vee", phone: "+91 98000 00000" } });
     const asked = await ngo.agent.get("/api/requests/mine");
@@ -181,6 +189,7 @@ describe("assignment when the donor approves", () => {
     expect(await statusOf(second.id)).toBe("approved");
 
     const job = await currentOf(vee);
+    expect((await accept(vee, job.id)).status).toBe(200);
     expect((await vee.agent.post(`/api/volunteer/assignments/${job.id}/picked-up`)).status).toBe(200);
     const done = await vee.agent.post(`/api/volunteer/assignments/${job.id}/delivered`);
     expect(done.status).toBe(200);
@@ -200,11 +209,26 @@ describe("a volunteer's pickup", () => {
     return { donor, ngo, vee, id, job };
   }
 
-  it("goes assigned, picked up, delivered, in that order", async () => {
+  it("goes offered, accepted, picked up, delivered, in that order", async () => {
     const { donor, vee, id, job } = await oneJob();
     const act = (what: string) => vee.agent.post(`/api/volunteer/assignments/${job.id}/${what}`);
 
     expect((await act("delivered")).status).toBe(409); // not collected yet
+    const early = await act("picked-up");
+    expect(early.status).toBe(409); // not accepted yet
+    expect(early.body.error).toMatch(/accept/i);
+
+    const accepted = await act("accept");
+    expect(accepted.status).toBe(200);
+    expect(accepted.body.current).toMatchObject({
+      status: "accepted",
+      route: { pickup: { lat: BASE.lat, lng: BASE.lng }, ngo: { lat: BASE.lat, lng: BASE.lng } },
+    });
+    expect(accepted.body.current.acceptedAt).not.toBeNull();
+    expect(accepted.body.profile).toMatchObject({ lat: expect.any(Number), lng: expect.any(Number) });
+    expect((await act("accept")).status).toBe(409); // already accepted
+    expect((await act("delivered")).status).toBe(409);
+
     const picked = await act("picked-up");
     expect(picked.status).toBe(200);
     expect(picked.body.current).toMatchObject({ status: "picked_up", donation: { status: "picked_up" } });
@@ -229,12 +253,15 @@ describe("a volunteer's pickup", () => {
     const declined = await vee.agent.post(`/api/volunteer/assignments/${job.id}/decline`);
     expect(declined.status).toBe(200);
     expect(declined.body.current).toBeNull(); // they are free, but this donation is not offered to them again
-    expect(await currentOf(next)).toMatchObject({ donation: { title: "Rice" } });
+    const offered = await currentOf(next);
+    expect(offered).toMatchObject({ status: "assigned", donation: { title: "Rice" } });
     expect(await statusOf(id)).toBe("assigned");
+    expect((await donor.agent.get("/api/donations/mine")).body.donations[0].volunteer).toBeNull();
+    await accept(next, offered.id);
     expect((await donor.agent.get("/api/donations/mine")).body.donations[0].volunteer.name).toBe("Next Vee");
 
     const rows = await db.select().from(assignments).where(eq(assignments.donationId, id));
-    expect(rows.map((r) => r.status).sort()).toEqual(["assigned", "declined"]);
+    expect(rows.map((r) => r.status).sort()).toEqual(["accepted", "declined"]);
     expect(rows.find((r) => r.status === "declined")!.declinedAt).not.toBeNull();
   });
 
@@ -253,7 +280,7 @@ describe("a volunteer's pickup", () => {
   it("belongs to that volunteer only", async () => {
     const { ngo, job } = await oneJob();
     const other = await makeVolunteer("Other Vee", 3);
-    for (const what of ["picked-up", "delivered", "decline"]) {
+    for (const what of ["accept", "picked-up", "delivered", "decline"]) {
       expect((await other.agent.post(`/api/volunteer/assignments/${job.id}/${what}`)).status).toBe(404);
       expect((await ngo.agent.post(`/api/volunteer/assignments/${job.id}/${what}`)).status).toBe(403);
       expect((await request(app).post(`/api/volunteer/assignments/${job.id}/${what}`)).status).toBe(401);
@@ -262,8 +289,43 @@ describe("a volunteer's pickup", () => {
     expect(await currentOf(other)).toBeNull();
   });
 
-  it("cannot be collected once the food has expired", async () => {
+  it("can be declined after accepting, as long as the food is not collected, and is offered on", async () => {
+    const { donor, vee, id, job } = await oneJob();
+    const next = await makeVolunteer("Next Vee", 4);
+    await accept(vee, job.id);
+    expect((await donor.agent.get("/api/donations/mine")).body.donations[0].volunteer.name).toBe("Vee");
+
+    const declined = await vee.agent.post(`/api/volunteer/assignments/${job.id}/decline`);
+    expect(declined.status).toBe(200);
+    expect(declined.body.current).toBeNull();
+    // The donor no longer sees Vee, and the next volunteer has an offer, not a job.
+    expect((await donor.agent.get("/api/donations/mine")).body.donations[0].volunteer).toBeNull();
+    expect(await currentOf(next)).toMatchObject({ status: "assigned" });
+    expect(await statusOf(id)).toBe("assigned");
+  });
+
+  it("counts an offer as a volunteer's one job at a time", async () => {
+    const donor = await signUp("Donor");
+    const ngo = await makeNgo("Helper NGO");
+    const vee = await makeVolunteer("Vee", 1);
+    await approvedDonation(donor, ngo, "First");
+    const second = await approvedDonation(donor, ngo, "Second");
+    // Vee has not answered the first offer, so the second donation keeps waiting.
+    expect(second.approved.body.volunteerAssigned).toBe(false);
+    expect((await currentOf(vee)).donation.title).toBe("First");
+  });
+
+  it("cannot be accepted or collected once the food has expired", async () => {
     const { vee, id, job } = await oneJob();
+    await db.update(donations).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(donations.id, id));
+    expect((await accept(vee, job.id)).status).toBe(409);
+    expect((await vee.agent.post(`/api/volunteer/assignments/${job.id}/picked-up`)).status).toBe(409);
+    expect(await statusOf(id)).toBe("assigned");
+  });
+
+  it("cannot be collected after accepting if the food expired in the meantime", async () => {
+    const { vee, id, job } = await oneJob();
+    await accept(vee, job.id);
     await db.update(donations).set({ expiresAt: new Date(Date.now() - 1000) }).where(eq(donations.id, id));
     const res = await vee.agent.post(`/api/volunteer/assignments/${job.id}/picked-up`);
     expect(res.status).toBe(409);

@@ -184,19 +184,25 @@ describe("what people are told", () => {
     expect(heard[0]!.link).toBe("/donor");
     expect(await types(ngo)).toEqual([]);
 
-    // The donor picks one: those asks are settled, the NGOs are told, the volunteer gets the job.
+    // The donor picks one: those asks are settled and the NGOs are told. Only the volunteer hears about the offer.
     await donor.agent.post(`/api/requests/${asked.body.request.id}/approve`);
-    expect(await types(ngo)).toEqual(["request_approved", "volunteer_assigned_ngo"]);
+    expect(await types(ngo)).toEqual(["request_approved"]);
     expect(await types(loser)).toEqual(["request_declined"]);
-    expect(await types(donor)).toEqual(["volunteer_assigned"]);
+    expect(await types(donor)).toEqual([]);
     const job = (await bell(vee)).notifications;
     expect(job.map((n) => n.type)).toEqual(["pickup_assigned"]);
-    expect(job[0]!.message).toMatch(/^New pickup: Veg biryani, \d\.\d km from you\.$/);
+    expect(job[0]!.message).toMatch(/^New pickup offered: Veg biryani, \d\.\d km from you\.$/);
     expect(job[0]!.link).toBe("/volunteer");
 
+    // The volunteer says yes: their offer is answered, and the donor and NGO hear who is coming.
     const assignmentId = (await vee.agent.get("/api/volunteer/me")).body.current.id as string;
+    await vee.agent.post(`/api/volunteer/assignments/${assignmentId}/accept`);
+    expect(await types(vee)).toEqual([]);
+    expect(await types(donor)).toEqual(["volunteer_assigned"]);
+    expect((await bell(donor)).notifications[0]!.message).toBe("Vee Volunteer will pick up Veg biryani.");
+    expect(await types(ngo)).toEqual(["request_approved", "volunteer_assigned_ngo"]);
 
-    // Picked up: the volunteer's alert and the "someone is coming" notices are replaced.
+    // Picked up: the "someone is coming" notices are replaced.
     await vee.agent.post(`/api/volunteer/assignments/${assignmentId}/picked-up`);
     expect(await types(vee)).toEqual([]);
     expect(await types(donor)).toEqual(["picked_up"]);
@@ -233,12 +239,21 @@ describe("what people are told", () => {
     await donor.agent.post(`/api/requests/${asked.body.request.id}/approve`);
     expect(await types(first)).toEqual(["pickup_assigned"]);
 
+    // The first volunteer accepts (so the donor and NGO hear), then cannot do it after all.
     const assignmentId = (await first.agent.get("/api/volunteer/me")).body.current.id as string;
+    await first.agent.post(`/api/volunteer/assignments/${assignmentId}/accept`);
+    expect(await types(donor)).toEqual(["volunteer_assigned"]);
+    expect(await types(ngo)).toEqual(["request_approved", "volunteer_assigned_ngo"]);
     await first.agent.post(`/api/volunteer/assignments/${assignmentId}/decline`);
 
     expect(await types(first)).toEqual([]);
     expect(await types(second)).toEqual(["pickup_assigned"]);
-    // The donor and NGO now hear about the second volunteer only.
+    // The notices about the first volunteer are withdrawn, and nothing is said until the second accepts.
+    expect(await types(donor)).toEqual([]);
+    expect(await types(ngo)).toEqual(["request_approved"]);
+
+    const secondId = (await second.agent.get("/api/volunteer/me")).body.current.id as string;
+    await second.agent.post(`/api/volunteer/assignments/${secondId}/accept`);
     const donorBell = (await bell(donor)).notifications;
     expect(donorBell.map((n) => n.type)).toEqual(["volunteer_assigned"]);
     expect(donorBell[0]!.message).toBe("Second Vee will pick up Rice.");

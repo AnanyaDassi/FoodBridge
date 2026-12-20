@@ -32,13 +32,19 @@ async function loadHome(executor: Executor, userId: string) {
     .from(assignments)
     .innerJoin(donations, eq(donations.id, assignments.donationId))
     .innerJoin(users, eq(users.id, donations.donorId))
-    .where(and(eq(assignments.volunteerUserId, userId), inArray(assignments.status, ["assigned", "picked_up"])));
+    .where(and(eq(assignments.volunteerUserId, userId), inArray(assignments.status, ["assigned", "accepted", "picked_up"])));
 
   let current = null;
   if (job) {
     // The NGO the donor chose is where the food goes.
     const [ngo] = await executor
-      .select({ name: organizations.name, address: organizations.address, phone: organizations.phone })
+      .select({
+        name: organizations.name,
+        address: organizations.address,
+        phone: organizations.phone,
+        lat: organizations.lat,
+        lng: organizations.lng,
+      })
       .from(donationRequests)
       .innerJoin(organizations, eq(organizations.id, donationRequests.organizationId))
       .where(and(eq(donationRequests.donationId, job.donation.id), eq(donationRequests.status, "approved")));
@@ -48,6 +54,7 @@ async function loadHome(executor: Executor, userId: string) {
       id: assignment.id,
       status: assignment.status,
       assignedAt: assignment.createdAt.toISOString(),
+      acceptedAt: assignment.acceptedAt?.toISOString() ?? null,
       pickedUpAt: assignment.pickedUpAt?.toISOString() ?? null,
       distanceKm:
         Math.round(haversineKm({ lat: donation.pickupLat, lng: donation.pickupLng }, profile) * 10) / 10,
@@ -63,12 +70,28 @@ async function loadHome(executor: Executor, userId: string) {
         status: donation.status,
       },
       donor: { name: job.donorName },
-      ngo: ngo ?? null,
+      ngo: ngo ? { name: ngo.name, address: ngo.address, phone: ngo.phone } : null,
+      // Where to go. Only once the volunteer has said yes: an offer shows the distance, not the map.
+      route:
+        assignment.status === "assigned"
+          ? null
+          : {
+              pickup: { lat: donation.pickupLat, lng: donation.pickupLng },
+              ngo: ngo ? { lat: ngo.lat, lng: ngo.lng } : null,
+            },
     };
   }
 
   return {
-    profile: { available: profile.available, area: profile.area, vehicle: profile.vehicle, phone: profile.phone },
+    profile: {
+      available: profile.available,
+      area: profile.area,
+      vehicle: profile.vehicle,
+      phone: profile.phone,
+      // Home: used as the starting point when the phone will not say where the volunteer is.
+      lat: profile.lat,
+      lng: profile.lng,
+    },
     current,
   };
 }
@@ -240,7 +263,7 @@ async function chosenNgoOwner(tx: Tx, donationId: string): Promise<string | unde
   return row?.ownerUserId;
 }
 
-type Step = "picked-up" | "delivered" | "decline";
+type Step = "accept" | "picked-up" | "delivered" | "decline";
 
 /**
  * One step of my pickup. Locks the donation, checks it is my job and in the right state,
@@ -260,9 +283,35 @@ async function step(userId: string, assignmentId: string, action: Step) {
     if (!donation || !assignment) throw new Refusal(404, "Pickup not found");
 
     const now = new Date();
-    if (action === "picked-up") {
+    if (action === "accept") {
       if (assignment.status !== "assigned" || donation.status !== "assigned") {
-        throw new Refusal(409, "This pickup cannot be marked as picked up.");
+        throw new Refusal(409, "This pickup can no longer be accepted.");
+      }
+      // Food past its expiry must not be collected.
+      if (donation.expiresAt.getTime() <= now.getTime()) throw new Refusal(409, "This donation has expired.");
+      await tx.update(assignments).set({ status: "accepted", acceptedAt: now }).where(eq(assignments.id, assignment.id));
+      // The volunteer's own offer is answered. The donor and the NGO now hear who is coming.
+      await resolve(tx, ["pickup_assigned"], assignment.id);
+      const [me] = await tx.select({ name: users.name }).from(users).where(eq(users.id, userId));
+      const who = me?.name ?? "A volunteer";
+      await notify(tx, donation.donorId, {
+        type: "volunteer_assigned",
+        message: `${who} will pick up ${donation.title}.`,
+        link: "/donor",
+        refId: assignment.id,
+      });
+      const ngoOwner = await chosenNgoOwner(tx, donation.id);
+      if (ngoOwner) {
+        await notify(tx, ngoOwner, {
+          type: "volunteer_assigned_ngo",
+          message: `${who} is collecting ${donation.title} for you.`,
+          link: "/ngo",
+          refId: assignment.id,
+        });
+      }
+    } else if (action === "picked-up") {
+      if (assignment.status !== "accepted" || donation.status !== "assigned") {
+        throw new Refusal(409, assignment.status === "assigned" ? "Accept the pickup first." : "This pickup cannot be marked as picked up.");
       }
       // Food past its expiry must not be collected.
       if (donation.expiresAt.getTime() <= now.getTime()) throw new Refusal(409, "This donation has expired.");
@@ -312,7 +361,7 @@ async function step(userId: string, assignmentId: string, action: Step) {
       await assignWaiting(tx); // I am free again
     } else {
       // Declining is only possible before the food is collected.
-      if (assignment.status !== "assigned" || donation.status !== "assigned") {
+      if ((assignment.status !== "assigned" && assignment.status !== "accepted") || donation.status !== "assigned") {
         throw new Refusal(409, "This pickup can no longer be declined.");
       }
       assertTransition("assigned", "approved");
@@ -327,6 +376,7 @@ async function step(userId: string, assignmentId: string, action: Step) {
 }
 
 for (const [path, action] of [
+  ["accept", "accept"],
   ["picked-up", "picked-up"],
   ["delivered", "delivered"],
   ["decline", "decline"],

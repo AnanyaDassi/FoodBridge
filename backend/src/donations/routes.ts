@@ -162,7 +162,7 @@ donationsRouter.get("/mine", donorOnly, async (req, res, next) => {
                 assignments.donationId,
                 rows.map((r) => r.id),
               ),
-              inArray(assignments.status, ["assigned", "picked_up"]),
+              inArray(assignments.status, ["accepted", "picked_up"]),
             ),
           )
       : [];

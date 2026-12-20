@@ -287,7 +287,9 @@ describe("POST /api/requests/:id/approve", () => {
     // The winner and a loser each see their own result.
     const won = await b.agent.get("/api/requests/mine");
     expect(won.body.requests[0]).toMatchObject({ status: "approved", donation: { id, status: "approved" } });
-    expect((await a.agent.get("/api/requests/mine")).body.requests[0].status).toBe("declined");
+    // A declined request is no longer going on: it is in the history, not the list of open ones.
+    expect((await a.agent.get("/api/requests/mine")).body.requests).toEqual([]);
+    expect((await a.agent.get("/api/requests/history")).body.requests[0]).toMatchObject({ status: "declined" });
 
     // It leaves the list of things to ask for, and the donor sees who is coming.
     expect((await a.agent.get("/api/donations/available")).body.donations.some((d: { id: string }) => d.id === id)).toBe(false);
@@ -357,7 +359,8 @@ describe("POST /api/requests/:id/reject", () => {
     // The donor no longer sees it, the NGO sees it declined, and the others can still be approved.
     const list = await donor.agent.get(`/api/requests/by-donation/${id}`);
     expect(list.body.total).toBe(2);
-    expect((await ngos[0]!.ngo.agent.get("/api/requests/mine")).body.requests[0].status).toBe("declined");
+    expect((await ngos[0]!.ngo.agent.get("/api/requests/mine")).body.requests).toEqual([]);
+    expect((await ngos[0]!.ngo.agent.get("/api/requests/history")).body.requests[0].status).toBe("declined");
     expect((await donor.agent.post(`/api/requests/${ngos[1]!.requestId}/approve`)).status).toBe(200);
   });
 

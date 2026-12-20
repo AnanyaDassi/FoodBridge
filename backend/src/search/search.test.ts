@@ -152,6 +152,8 @@ describe("GET /api/search", () => {
     expect(live.find((x) => x.kind === "pickup")).toMatchObject({ title: "Zebra pickup", status: "assigned", link: "/volunteer" });
 
     const job = (await vee.agent.get("/api/volunteer/me")).body.current;
+    await vee.agent.post(`/api/volunteer/assignments/${job.id}/accept`);
+    expect((await search(vee, "zebra")).find((x) => x.kind === "pickup")).toMatchObject({ status: "accepted", link: "/volunteer" });
     await vee.agent.post(`/api/volunteer/assignments/${job.id}/picked-up`);
     await vee.agent.post(`/api/volunteer/assignments/${job.id}/delivered`);
     expect((await search(vee, "zebra")).find((x) => x.kind === "pickup")).toMatchObject({ status: "delivered", link: "/history" });

@@ -82,6 +82,7 @@ async function deliver(donor: Person, ngo: Person, vee: Person, title: string) {
   const asked = await ngo.agent.post("/api/requests").send({ donationId: id });
   await donor.agent.post(`/api/requests/${asked.body.request.id}/approve`);
   const job = (await vee.agent.get("/api/volunteer/me")).body.current;
+  await vee.agent.post(`/api/volunteer/assignments/${job.id}/accept`);
   await vee.agent.post(`/api/volunteer/assignments/${job.id}/picked-up`);
   await vee.agent.post(`/api/volunteer/assignments/${job.id}/delivered`);
   return { id, assignmentId: job.id as string };
@@ -182,6 +183,10 @@ describe("GET /api/requests/history", () => {
     });
     expect(byTitle["Delivered food"].deliveredAt).not.toBeNull();
     expect(byTitle["Waiting food"]).toBeUndefined();
+
+    // The open list is the opposite: only the waiting one. Declined and delivered have moved to history.
+    const open = await ngo.agent.get("/api/requests/mine");
+    expect(open.body.requests.map((r: { donation: { title: string } }) => r.donation.title)).toEqual(["Waiting food"]);
   });
 
   it("does not list an approved request whose food is still on its way", async () => {

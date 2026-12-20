@@ -1,4 +1,4 @@
-import { and, asc, count, desc, eq, inArray, ne, or, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, ne, notInArray, or, sql } from "drizzle-orm";
 import { Router } from "express";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { db } from "../db/client.js";
@@ -94,7 +94,10 @@ requestsRouter.post("/", ngoOnly, async (req, res, next) => {
   }
 });
 
-/** The requests my organization has made, newest first, with how each one ended up. */
+/**
+ * The requests my organization still has going, newest first: waiting for the donor, or approved
+ * and not yet delivered. Declined and finished ones are in the history.
+ */
 requestsRouter.get("/mine", ngoOnly, async (req, res, next) => {
   try {
     const org = await myOrganization(req.user!.id);
@@ -106,7 +109,18 @@ requestsRouter.get("/mine", ngoOnly, async (req, res, next) => {
       .select({ request: donationRequests, donation: donations })
       .from(donationRequests)
       .innerJoin(donations, eq(donations.id, donationRequests.donationId))
-      .where(eq(donationRequests.organizationId, org.id))
+      .where(
+        and(
+          eq(donationRequests.organizationId, org.id),
+          or(
+            eq(donationRequests.status, "pending"),
+            and(
+              eq(donationRequests.status, "approved"),
+              notInArray(donations.status, ["delivered", "cancelled", "expired"]),
+            ),
+          ),
+        ),
+      )
       .orderBy(desc(donationRequests.createdAt));
 
     // The volunteer collecting each approved donation, if there is one yet.
@@ -117,7 +131,7 @@ requestsRouter.get("/mine", ngoOnly, async (req, res, next) => {
           .from(assignments)
           .innerJoin(users, eq(users.id, assignments.volunteerUserId))
           .innerJoin(volunteerProfiles, eq(volunteerProfiles.userId, assignments.volunteerUserId))
-          .where(and(inArray(assignments.donationId, approvedIds), ne(assignments.status, "declined")))
+          .where(and(inArray(assignments.donationId, approvedIds), inArray(assignments.status, ["accepted", "picked_up", "delivered"])))
       : [];
 
     res.json({

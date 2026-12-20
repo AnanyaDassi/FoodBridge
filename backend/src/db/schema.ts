@@ -252,7 +252,8 @@ export const donationRequests = pgTable(
   ],
 );
 
-export const ASSIGNMENT_STATUSES = ["assigned", "picked_up", "delivered", "declined"] as const;
+// assigned = offered to the volunteer, who has not answered yet; accepted = they said yes.
+export const ASSIGNMENT_STATUSES = ["assigned", "accepted", "picked_up", "delivered", "declined"] as const;
 export type AssignmentStatus = (typeof ASSIGNMENT_STATUSES)[number];
 export const assignmentStatusEnum = pgEnum("assignment_status", ASSIGNMENT_STATUSES);
 
@@ -273,6 +274,7 @@ export const assignments = pgTable(
       .references(() => users.id, { onDelete: "restrict" }),
     status: assignmentStatusEnum("status").notNull().default("assigned"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    acceptedAt: timestamp("accepted_at", { withTimezone: true }),
     pickedUpAt: timestamp("picked_up_at", { withTimezone: true }),
     deliveredAt: timestamp("delivered_at", { withTimezone: true }),
     declinedAt: timestamp("declined_at", { withTimezone: true }),
@@ -286,10 +288,10 @@ export const assignments = pgTable(
     uniqueIndex("assignments_one_live_per_donation")
       .on(t.donationId)
       .where(sql`${t.status} <> 'declined'`),
-    // A volunteer has one job at a time (a delivered or declined one is finished).
+    // A volunteer has one job at a time: anything not yet delivered or declined is still active.
     uniqueIndex("assignments_one_active_per_volunteer")
       .on(t.volunteerUserId)
-      .where(sql`${t.status} in ('assigned', 'picked_up')`),
+      .where(sql`${t.status} not in ('delivered', 'declined')`),
   ],
 );
 
@@ -297,9 +299,9 @@ export const NOTIFICATION_TYPES = [
   "request_received", // donor: an NGO asked for your donation
   "request_approved", // NGO: the donor chose you
   "request_declined", // NGO: the donor turned you down
-  "volunteer_assigned", // donor: a volunteer will pick it up
-  "volunteer_assigned_ngo", // NGO: a volunteer is collecting your food
-  "pickup_assigned", // volunteer: you have a new pickup
+  "volunteer_assigned", // donor: a volunteer accepted and will pick it up
+  "volunteer_assigned_ngo", // NGO: a volunteer accepted and is collecting your food
+  "pickup_assigned", // volunteer: a pickup is offered to you
   "picked_up", // donor and NGO: the food was collected
   "delivered", // donor and NGO: the food arrived
   "application_waiting", // admin: someone applied for a role

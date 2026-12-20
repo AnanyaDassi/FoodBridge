@@ -118,7 +118,7 @@ searchRouter.get("/", async (req, res, next) => {
           title: donation.title,
           status: assignment.status,
           detail: donation.pickupAddress,
-          link: assignment.status === "assigned" || assignment.status === "picked_up" ? "/volunteer" : "/history",
+          link: assignment.status === "delivered" || assignment.status === "declined" ? "/history" : "/volunteer",
         });
       }
     }
