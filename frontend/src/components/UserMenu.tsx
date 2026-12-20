@@ -62,6 +62,24 @@ export default function UserMenu() {
       {open && (
         <div className="user-menu-panel">
           <p className="user-menu-email">{user.email}</p>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false)
+              navigate('/history')
+            }}
+          >
+            History
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setOpen(false)
+              navigate('/settings')
+            }}
+          >
+            Settings
+          </button>
           <button type="button" onClick={() => void handleLogout()}>
             Log out
           </button>

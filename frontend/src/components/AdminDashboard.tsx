@@ -156,6 +156,7 @@ export default function AdminDashboard() {
                             </span>
                             {role === 'ngo' ? (a.details.name ?? 'Unnamed NGO') : a.applicant.name}
                           </button>
+                          {a.isChange && <span className="tag">Change request</span>}
                         </td>
                         <td>
                           {role === 'ngo' ? a.applicant.name : (a.details.area ?? '—')}
@@ -184,7 +185,9 @@ export default function AdminDashboard() {
                       {open && (
                         <tr className="detail-row">
                           <td colSpan={4}>
-                            {role === 'ngo' ? (
+                            {a.isChange ? (
+                              <ChangeDetails application={a} />
+                            ) : role === 'ngo' ? (
                               <dl className="details">
                                 <dt>Address</dt>
                                 <dd>{a.details.address ?? '—'}</dd>
@@ -236,5 +239,42 @@ export default function AdminDashboard() {
         />
       )}
     </>
+  )
+}
+
+/** For a change request: each field that is asked to change, as it is now and as it would be. */
+function ChangeDetails({ application }: { application: Application }) {
+  const fields =
+    application.role === 'ngo'
+      ? ([
+          ['Name', 'name'],
+          ['Address', 'address'],
+          ['Latitude', 'lat'],
+          ['Longitude', 'lng'],
+          ['Phone', 'phone'],
+        ] as const)
+      : ([['Phone', 'phone']] as const)
+
+  return (
+    <dl className="details">
+      {fields.map(([label, key]) => {
+        const now = application.current?.[key] ?? '—'
+        const asked = application.details[key] ?? '—'
+        return (
+          <Fragment key={key}>
+            <dt>{label}</dt>
+            <dd>
+              {now === asked ? (
+                now
+              ) : (
+                <>
+                  <span className="was">{now}</span> → <strong>{asked}</strong>
+                </>
+              )}
+            </dd>
+          </Fragment>
+        )
+      })}
+    </dl>
   )
 }

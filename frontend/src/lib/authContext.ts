@@ -9,8 +9,15 @@ export type AuthState = {
   /** True until the first "who am I?" answer arrives. */
   loading: boolean
   login: (email: string, password: string) => Promise<void>
-  register: (input: { name: string; email: string; password: string; roles: string[] }) => Promise<void>
+  register: (input: {
+    name: string
+    email: string
+    password: string
+    roles: string[]
+  }) => Promise<void>
   logout: () => Promise<void>
+  /** Use after changing the person's details, so the top bar shows the new ones. */
+  updateUser: (user: User) => void
 }
 
 export const AuthContext = createContext<AuthState | null>(null)

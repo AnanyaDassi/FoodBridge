@@ -3,17 +3,15 @@ import { ApiError } from '../lib/api.ts'
 import {
   EMPTY_NGO_FORM,
   applyAsNgo,
+  ngoFormFrom,
   getMyApplication,
   validateNgoForm,
   type MyApplication,
   type NgoForm,
 } from '../lib/applications.ts'
-import { withCountryCode } from '../lib/phone.ts'
 import { formatDate } from '../lib/format.ts'
 import { PendingCard, RejectedCard } from './ApplicationStatus.tsx'
-import Field from './Field.tsx'
-import LocationFields from './LocationFields.tsx'
-import PhoneField from './PhoneField.tsx'
+import NgoFields from './NgoFields.tsx'
 
 /** Shown on the NGO page to someone who is not an NGO yet: apply, or see how the application is going. */
 export default function NgoApply() {
@@ -77,16 +75,7 @@ function NgoApplyForm({
 }) {
   // After a rejection, start from what they sent last time.
   const [values, setValues] = useState<NgoForm>(() =>
-    previous
-      ? {
-          name: previous.details.name ?? '',
-          address: previous.details.address ?? '',
-          phone: previous.details.phone ? withCountryCode(previous.details.phone) : '',
-          registrationNumber: previous.details.registrationNumber ?? '',
-          lat: previous.details.lat === undefined ? '' : String(previous.details.lat),
-          lng: previous.details.lng === undefined ? '' : String(previous.details.lng),
-        }
-      : EMPTY_NGO_FORM,
+    previous ? ngoFormFrom(previous.details) : EMPTY_NGO_FORM,
   )
   const [errors, setErrors] = useState<Partial<Record<keyof NgoForm, string>>>({})
   const [formError, setFormError] = useState('')
@@ -121,59 +110,17 @@ function NgoApplyForm({
 
   return (
     <form className="apply-form" onSubmit={handleSubmit} noValidate>
-      <Field label="NGO name" error={errors.name}>
-        {(props) => (
-          <input
-            {...props}
-            type="text"
-            value={values.name}
-            onChange={(e) => set('name', e.target.value)}
-          />
-        )}
-      </Field>
-      <Field label="Address" error={errors.address}>
-        {(props) => (
-          <input
-            {...props}
-            type="text"
-            autoComplete="street-address"
-            value={values.address}
-            onChange={(e) => set('address', e.target.value)}
-          />
-        )}
-      </Field>
-      <LocationFields
-        lat={values.lat}
-        lng={values.lng}
-        latError={errors.lat}
-        lngError={errors.lng}
-        onLat={(v) => set('lat', v)}
-        onLng={(v) => set('lng', v)}
-        onBoth={(lat, lng) => {
+      <NgoFields
+        values={values}
+        errors={errors}
+        onChange={set}
+        onLocation={(lat, lng) => {
           setValues((current) => ({ ...current, lat, lng }))
           setErrors((current) => ({ ...current, lat: undefined, lng: undefined }))
         }}
+        phoneHint="The admin may call to check your organization."
+        registrationHint="Helps the admin verify you. Leave it empty if you do not have one."
       />
-      <PhoneField
-        value={values.phone}
-        error={errors.phone}
-        hint="The admin may call to check your organization."
-        onChange={(v) => set('phone', v)}
-      />
-      <Field
-        label="Registration or license number (if any)"
-        error={errors.registrationNumber}
-        hint="Helps the admin verify you. Leave it empty if you do not have one."
-      >
-        {(props) => (
-          <input
-            {...props}
-            type="text"
-            value={values.registrationNumber}
-            onChange={(e) => set('registrationNumber', e.target.value)}
-          />
-        )}
-      </Field>
 
       {formError && (
         <p className="error" role="alert">

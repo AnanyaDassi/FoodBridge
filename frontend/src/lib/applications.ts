@@ -1,10 +1,12 @@
 import { api } from './api.ts'
-import { isValidPhone } from './phone.ts'
+import { isValidPhone, withCountryCode } from './phone.ts'
 
 /** What an NGO told us when applying. Stored as free-form details, so every field may be missing. */
 export type NgoDetails = {
   name?: string
   address?: string
+  lat?: number
+  lng?: number
   phone?: string
   registrationNumber?: string
 }
@@ -22,6 +24,16 @@ export type Application = {
   role: 'ngo' | 'volunteer'
   details: NgoDetails & VolunteerDetails
   createdAt: string
+  /** True when someone who already has the role asks to change their details. */
+  isChange: boolean
+  /** For a change: what they have now, to compare with what they ask for. */
+  current: {
+    name?: string | null
+    address?: string | null
+    lat?: number | null
+    lng?: number | null
+    phone?: string | null
+  } | null
   applicant: { id: string; name: string; email: string }
 }
 
@@ -104,17 +116,41 @@ export function validateNgoForm(values: NgoForm): Partial<Record<keyof NgoForm, 
   return errors
 }
 
+/** What the API wants for an NGO's details, from the form's text. */
+export function ngoBody(values: NgoForm) {
+  return {
+    name: values.name.trim(),
+    address: values.address.trim(),
+    phone: values.phone.trim(),
+    registrationNumber: values.registrationNumber.trim() || undefined,
+    lat: Number(values.lat),
+    lng: Number(values.lng),
+  }
+}
+
+/** Fills the NGO form from saved details (an earlier application, or the organization). */
+export function ngoFormFrom(details: {
+  name?: string
+  address?: string
+  phone?: string
+  registrationNumber?: string | null
+  lat?: number
+  lng?: number
+}): NgoForm {
+  return {
+    name: details.name ?? '',
+    address: details.address ?? '',
+    phone: details.phone ? withCountryCode(details.phone) : '',
+    registrationNumber: details.registrationNumber ?? '',
+    lat: details.lat === undefined ? '' : String(details.lat),
+    lng: details.lng === undefined ? '' : String(details.lng),
+  }
+}
+
 export function applyAsNgo(values: NgoForm) {
   return api<{ application: MyApplication }>('/api/applications/ngo', {
     method: 'POST',
-    body: {
-      name: values.name.trim(),
-      address: values.address.trim(),
-      phone: values.phone.trim(),
-      registrationNumber: values.registrationNumber.trim() || undefined,
-      lat: Number(values.lat),
-      lng: Number(values.lng),
-    },
+    body: ngoBody(values),
   })
 }
 
@@ -156,16 +192,40 @@ export function validateVolunteerForm(
   return errors
 }
 
+/** What the API wants for a volunteer's details, from the form's text. */
+export function volunteerBody(values: VolunteerForm) {
+  return {
+    phone: values.phone.trim(),
+    area: values.area.trim(),
+    vehicle: values.vehicle,
+    idNumber: values.idNumber.trim() || undefined,
+    lat: Number(values.lat),
+    lng: Number(values.lng),
+  }
+}
+
+/** Fills the volunteer form from saved details (an earlier application, or the profile). */
+export function volunteerFormFrom(details: {
+  phone?: string
+  area?: string
+  vehicle?: Vehicle
+  idNumber?: string | null
+  lat?: number
+  lng?: number
+}): VolunteerForm {
+  return {
+    phone: details.phone ? withCountryCode(details.phone) : '',
+    area: details.area ?? '',
+    vehicle: details.vehicle ?? '',
+    idNumber: details.idNumber ?? '',
+    lat: details.lat === undefined ? '' : String(details.lat),
+    lng: details.lng === undefined ? '' : String(details.lng),
+  }
+}
+
 export function applyAsVolunteer(values: VolunteerForm) {
   return api<{ application: MyApplication }>('/api/applications/volunteer', {
     method: 'POST',
-    body: {
-      phone: values.phone.trim(),
-      area: values.area.trim(),
-      vehicle: values.vehicle,
-      idNumber: values.idNumber.trim() || undefined,
-      lat: Number(values.lat),
-      lng: Number(values.lng),
-    },
+    body: volunteerBody(values),
   })
 }

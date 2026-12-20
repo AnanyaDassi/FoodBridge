@@ -2,19 +2,16 @@ import { useEffect, useState, type FormEvent } from 'react'
 import { ApiError } from '../lib/api.ts'
 import {
   EMPTY_VOLUNTEER_FORM,
-  VEHICLES,
   applyAsVolunteer,
   getMyApplication,
   validateVolunteerForm,
+  volunteerFormFrom,
   type MyApplication,
   type VolunteerForm,
 } from '../lib/applications.ts'
-import { withCountryCode } from '../lib/phone.ts'
 import { formatDate } from '../lib/format.ts'
 import { PendingCard, RejectedCard } from './ApplicationStatus.tsx'
-import Field from './Field.tsx'
-import LocationFields from './LocationFields.tsx'
-import PhoneField from './PhoneField.tsx'
+import VolunteerFields from './VolunteerFields.tsx'
 
 /** Shown on the Volunteer page to someone who is not a volunteer yet: apply, or see how it is going. */
 export default function VolunteerApply() {
@@ -77,16 +74,7 @@ function VolunteerApplyForm({
 }) {
   // After a rejection, start from what they sent last time.
   const [values, setValues] = useState<VolunteerForm>(() =>
-    previous
-      ? {
-          phone: previous.details.phone ? withCountryCode(previous.details.phone) : '',
-          area: previous.details.area ?? '',
-          vehicle: previous.details.vehicle ?? '',
-          idNumber: previous.details.idNumber ?? '',
-          lat: previous.details.lat === undefined ? '' : String(previous.details.lat),
-          lng: previous.details.lng === undefined ? '' : String(previous.details.lng),
-        }
-      : EMPTY_VOLUNTEER_FORM,
+    previous ? volunteerFormFrom(previous.details) : EMPTY_VOLUNTEER_FORM,
   )
   const [errors, setErrors] = useState<Partial<Record<keyof VolunteerForm, string>>>({})
   const [formError, setFormError] = useState('')
@@ -121,64 +109,16 @@ function VolunteerApplyForm({
 
   return (
     <form className="apply-form" onSubmit={handleSubmit} noValidate>
-      <PhoneField
-        value={values.phone}
-        error={errors.phone}
-        hint="Donors and NGOs may call you at pickup."
-        onChange={(v) => set('phone', v)}
-      />
-      <Field label="Area or city" error={errors.area} hint="Where you can usually pick up from.">
-        {(props) => (
-          <input
-            {...props}
-            type="text"
-            value={values.area}
-            onChange={(e) => set('area', e.target.value)}
-          />
-        )}
-      </Field>
-      <LocationFields
-        lat={values.lat}
-        lng={values.lng}
-        latError={errors.lat}
-        lngError={errors.lng}
-        onLat={(v) => set('lat', v)}
-        onLng={(v) => set('lng', v)}
-        onBoth={(lat, lng) => {
+      <VolunteerFields
+        values={values}
+        errors={errors}
+        onChange={set}
+        onLocation={(lat, lng) => {
           setValues((current) => ({ ...current, lat, lng }))
           setErrors((current) => ({ ...current, lat: undefined, lng: undefined }))
         }}
+        idHint="Helps the admin verify you. Leave it empty if you prefer."
       />
-      <Field label="How will you travel?" error={errors.vehicle}>
-        {(props) => (
-          <select
-            {...props}
-            value={values.vehicle}
-            onChange={(e) => set('vehicle', e.target.value)}
-          >
-            <option value="">Choose…</option>
-            {VEHICLES.map((vehicle) => (
-              <option key={vehicle.value} value={vehicle.value}>
-                {vehicle.label}
-              </option>
-            ))}
-          </select>
-        )}
-      </Field>
-      <Field
-        label="ID number (if any)"
-        error={errors.idNumber}
-        hint="Helps the admin verify you. Leave it empty if you prefer."
-      >
-        {(props) => (
-          <input
-            {...props}
-            type="text"
-            value={values.idNumber}
-            onChange={(e) => set('idNumber', e.target.value)}
-          />
-        )}
-      </Field>
 
       {formError && (
         <p className="error" role="alert">

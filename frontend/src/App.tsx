@@ -13,8 +13,10 @@ import UserMenu from './components/UserMenu.tsx'
 import { useAuth } from './lib/authContext.ts'
 import AboutPage from './pages/AboutPage.tsx'
 import ForgotPasswordPage from './pages/ForgotPasswordPage.tsx'
+import HistoryPage from './pages/HistoryPage.tsx'
 import LoginPage from './pages/LoginPage.tsx'
 import RolePage from './pages/RolePage.tsx'
+import SettingsPage from './pages/SettingsPage.tsx'
 import SignUpPage from './pages/SignUpPage.tsx'
 
 // These pages bring their own logo and layout, so the site header and footer are hidden.
@@ -50,6 +52,8 @@ const routes = (
         </RolePage>
       }
     />
+    <Route path="/history" element={<HistoryPage />} />
+    <Route path="/settings" element={<SettingsPage />} />
     <Route
       path="/admin"
       element={

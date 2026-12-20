@@ -11,5 +11,17 @@ export type Organization = {
 }
 
 export function getMyOrganization() {
-  return api<{ organization: Organization }>('/api/organizations/mine')
+  return api<MyOrganization>('/api/organizations/mine')
 }
+
+/** A new name, address, location and phone that an admin has not approved yet. */
+export type PendingNgoChange = {
+  name: string
+  address: string
+  lat: number
+  lng: number
+  phone: string
+  createdAt: string
+}
+
+export type MyOrganization = { organization: Organization; pendingChange: PendingNgoChange | null }

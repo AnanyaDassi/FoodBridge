@@ -19,7 +19,10 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
   }, [])
 
   const login = useCallback<AuthState['login']>(async (email, password) => {
-    const data = await api<{ user: User }>('/api/auth/login', { method: 'POST', body: { email, password } })
+    const data = await api<{ user: User }>('/api/auth/login', {
+      method: 'POST',
+      body: { email, password },
+    })
     setUser(data.user)
   }, [])
 
@@ -33,6 +36,11 @@ export default function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null)
   }, [])
 
-  const value = useMemo(() => ({ user, loading, login, register, logout }), [user, loading, login, register, logout])
+  const updateUser = useCallback<AuthState['updateUser']>((next) => setUser(next), [])
+
+  const value = useMemo(
+    () => ({ user, loading, login, register, logout, updateUser }),
+    [user, loading, login, register, logout, updateUser],
+  )
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>
 }

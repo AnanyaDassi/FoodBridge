@@ -22,6 +22,8 @@ export default function DecisionDialog({
   const [busy, setBusy] = useState(false)
   const isNgo = application.role === 'ngo'
   const name = isNgo ? (application.details.name ?? 'this NGO') : application.applicant.name
+  const isChange = application.isChange
+  const who = application.applicant.name
 
   useEffect(() => {
     const dialog = dialogRef.current
@@ -40,10 +42,10 @@ export default function DecisionDialog({
     try {
       if (decision === 'approve') {
         await approveApplication(application.id)
-        onDone(`Approved ${name}.`)
+        onDone(isChange ? `Approved the change for ${who}.` : `Approved ${name}.`)
       } else {
         await rejectApplication(application.id, reason.trim())
-        onDone(`Rejected ${name}.`)
+        onDone(isChange ? `Rejected the change for ${who}.` : `Rejected ${name}.`)
       }
     } catch (err) {
       setFormError(
@@ -63,7 +65,13 @@ export default function DecisionDialog({
       <form onSubmit={handleSubmit} noValidate>
         <div className="modal-head">
           <h2 id="decision-title">
-            {decision === 'approve' ? 'Approve application' : 'Reject application'}
+            {decision === 'approve'
+              ? isChange
+                ? 'Approve change'
+                : 'Approve application'
+              : isChange
+                ? 'Reject change'
+                : 'Reject application'}
           </h2>
           <button type="button" className="modal-close" onClick={onClose} aria-label="Close">
             ×
@@ -71,7 +79,14 @@ export default function DecisionDialog({
         </div>
 
         <div className="modal-body">
-          {decision === 'approve' ? (
+          {decision === 'approve' && isChange ? (
+            <p>
+              Approve the change for <strong>{isNgo ? name : who}</strong>?{' '}
+              {isNgo
+                ? 'Their organization will be updated with the new name, address and phone.'
+                : 'Their volunteer profile will be updated with the new phone number.'}
+            </p>
+          ) : decision === 'approve' ? (
             <p>
               {isNgo ? (
                 <>
@@ -90,8 +105,17 @@ export default function DecisionDialog({
           ) : (
             <>
               <p>
-                Reject <strong>{name}</strong>? {isNgo ? application.applicant.name : 'They'} can
-                apply again later.
+                {isChange ? (
+                  <>
+                    Reject the change for <strong>{isNgo ? name : who}</strong>? Their current
+                    details stay in use, and they can ask again.
+                  </>
+                ) : (
+                  <>
+                    Reject <strong>{name}</strong>? {isNgo ? application.applicant.name : 'They'}{' '}
+                    can apply again later.
+                  </>
+                )}
               </p>
               <Field label="Reason (shown to the applicant)" error={reasonError}>
                 {(props) => (
