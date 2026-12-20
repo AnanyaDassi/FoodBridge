@@ -1559,53 +1559,85 @@ dialog.modal.narrow {
 }
 
 .about {
-  max-width: 46rem;
-  padding: 2rem clamp(1rem, 3vw, 2.25rem) 3rem;
+  max-width: 76rem;
+  margin: 0 auto;
+  padding: 2rem clamp(1rem, 3vw, 2.25rem) 4rem;
 }
 
-.about h2 {
-  margin: 2.25rem 0 1rem;
+.about-hero {
+  position: relative;
+  margin-bottom: 1.5rem;
+  padding: clamp(1.5rem, 4vw, 2.75rem);
+  overflow: hidden;
+  background:
+    radial-gradient(circle at 92% 8%, rgb(242 140 40 / 0.18), transparent 38%),
+    radial-gradient(circle at 4% 100%, rgb(31 122 77 / 0.14), transparent 42%), var(--tint);
+  border: 1px solid var(--border);
+  border-radius: 22px;
+}
+
+.about-hero {
+  display: grid;
+  gap: 1.5rem;
+  align-items: center;
+}
+
+@media (min-width: 60rem) {
+  .about-hero {
+    grid-template-columns: minmax(0, 1.05fr) minmax(0, 1fr);
+  }
+}
+
+.about-hero .food-scene {
+  margin: 0;
+}
+
+.about-hero .food-scene-canvas {
+  background: none;
+}
+
+.about-eyebrow {
+  margin: 0 0 0.6rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  color: var(--accent);
+}
+
+.about-hero h1 {
+  max-width: 24ch;
+  margin: 0 0 1rem;
   font-family: var(--font-display);
-  font-size: 1.5rem;
+  font-size: clamp(2rem, 5vw, 3.1rem);
+  line-height: 1.1;
   color: var(--heading-color);
 }
 
 .about-lead {
+  max-width: 40rem;
   margin: 0;
   font-size: 1.15rem;
   line-height: 1.65;
   color: var(--text);
 }
 
-.about-steps {
-  display: grid;
-  gap: 1rem;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.about-steps li {
+.about-actions {
   display: flex;
-  gap: 1rem;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  gap: 0.7rem;
+  margin-top: 1.5rem;
 }
 
-.about-number {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 2.25rem;
-  height: 2.25rem;
-  font-family: var(--font-heading);
-  font-weight: 700;
-  color: #1f2a24;
-  background: var(--orange);
-  border-radius: 50%;
+.about h2 {
+  margin: 3rem 0 1.1rem;
+  font-family: var(--font-display);
+  font-size: 1.75rem;
+  color: var(--heading-color);
 }
 
 .about h3 {
-  margin: 0 0 0.15rem;
+  margin: 0 0 0.3rem;
   font-size: 1.05rem;
 }
 
@@ -1613,26 +1645,154 @@ dialog.modal.narrow {
   margin: 0;
 }
 
-.about-audience {
+/* A round icon, with the step number pinned to its corner when there is one. */
+.about-icon {
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+  flex: none;
+  place-items: center;
+  width: 3.1rem;
+  height: 3.1rem;
+  color: #fff;
+  background: var(--accent);
+  border-radius: 16px;
+  box-shadow: 0 6px 14px rgb(31 122 77 / 0.28);
+}
+
+.about-icon.soft {
+  color: var(--accent);
+  background: var(--tint);
+  box-shadow: none;
+}
+
+.about-number {
+  position: absolute;
+  top: -0.45rem;
+  right: -0.45rem;
+  display: grid;
+  place-items: center;
+  width: 1.45rem;
+  height: 1.45rem;
+  font-family: var(--font-heading);
+  font-size: 0.78rem;
+  font-weight: 700;
+  color: #1f2a24;
+  background: var(--orange);
+  border: 2px solid var(--bg);
+  border-radius: 50%;
+}
+
+.about-steps,
+.about-audience,
+.about-promises {
+  display: grid;
   gap: 1rem;
   margin: 0;
   padding: 0;
   list-style: none;
 }
 
-.about-audience li {
-  padding: 1.1rem 1.25rem;
+.about-steps {
+  grid-template-columns: repeat(auto-fit, minmax(13rem, 1fr));
+}
+
+.about-steps li,
+.about-audience > li,
+.about-promises li {
+  padding: 1.25rem 1.3rem;
   background: var(--surface);
   border: 1px solid var(--border);
-  border-top: 4px solid var(--accent);
-  border-radius: 12px;
+  border-radius: 16px;
   box-shadow: var(--shadow);
 }
 
-.about-audience p {
+.about-steps li .about-icon {
+  margin-bottom: 1rem;
+}
+
+.about-steps p,
+.about-audience p,
+.about-promises p {
   color: var(--muted);
+}
+
+.about-audience {
+  grid-template-columns: repeat(auto-fit, minmax(15rem, 1fr));
+}
+
+.about-audience > li {
+  border-top: 4px solid var(--accent);
+}
+
+.about-audience .about-icon {
+  margin-bottom: 0.9rem;
+}
+
+.about-points {
+  display: grid;
+  gap: 0.35rem;
+  margin: 0.9rem 0 0;
+  padding: 0.9rem 0 0;
+  list-style: none;
+  border-top: 1px dashed var(--border);
+}
+
+.about-points li {
+  position: relative;
+  padding-left: 1.4rem;
+  font-size: 0.95rem;
+}
+
+.about-points li::before {
+  position: absolute;
+  top: 0.45em;
+  left: 0.15rem;
+  width: 0.45rem;
+  height: 0.8rem;
+  content: '';
+  border: solid var(--accent);
+  border-width: 0 2px 2px 0;
+  transform: translateY(-0.2rem) rotate(45deg);
+}
+
+.about-promises {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+}
+
+.about-promises li {
+  display: flex;
+  gap: 1rem;
+  align-items: flex-start;
+}
+
+.about-cta {
+  margin-top: 3rem;
+  padding: 2.25rem 1.5rem;
+  text-align: center;
+  color: #fff;
+  background: linear-gradient(135deg, var(--accent-strong), #1f7a4d);
+  border-radius: 22px;
+}
+
+.about-cta h2 {
+  margin: 0 0 0.5rem;
+  color: #fff;
+}
+
+.about-cta p {
+  margin: 0 0 1.4rem;
+  color: rgb(255 255 255 / 0.9);
+}
+
+.about-cta .button.primary {
+  color: var(--accent-strong);
+  background: #fff;
+  border-color: #fff;
+}
+
+.about-cta .button.primary:hover {
+  background: var(--tint);
+  border-color: var(--tint);
 }
 
 /* ---- Apply as NGO ---- */
@@ -2135,4 +2295,148 @@ dialog.modal.narrow {
   padding: 1rem;
   text-align: center;
   color: var(--muted);
+}
+
+/* ---- Volunteer: route map ---- */
+
+.status[data-status='accepted'] {
+  color: #1d4a7a;
+  background: #dcebfa;
+}
+
+.route-map {
+  margin: 1rem 0;
+}
+
+.route-summary {
+  margin: 0 0 0.6rem;
+  font-size: 1.05rem;
+}
+
+.route-map-canvas {
+  height: 20rem;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  z-index: 0;
+}
+
+.route-legend {
+  margin: 0.5rem 0 0;
+  font-size: 0.9rem;
+  color: var(--muted);
+}
+
+.map-key,
+.map-pin span {
+  display: inline-grid;
+  place-items: center;
+  width: 1.5rem;
+  height: 1.5rem;
+  font-size: 0.8rem;
+  font-weight: 700;
+  color: #fff;
+  background: var(--accent);
+  border: 2px solid #fff;
+  border-radius: 50%;
+}
+
+.map-key {
+  margin-left: 0.6rem;
+}
+
+.map-pin span {
+  width: 30px;
+  height: 30px;
+  font-size: 0.95rem;
+  box-shadow: 0 2px 6px rgb(0 0 0 / 0.35);
+}
+
+/* ---- Following a donation ---- */
+
+.track-page {
+  max-width: 44rem;
+}
+
+.track-stage {
+  margin: 1rem 0;
+  padding: 0.9rem 1.1rem;
+  background: var(--tint);
+  border-left: 4px solid var(--accent);
+  border-radius: 10px;
+}
+
+.track-stage h2 {
+  margin: 0 0 0.2rem;
+  font-size: 1.15rem;
+}
+
+.track-stage p {
+  margin: 0;
+}
+
+.track-stage[data-stage='cancelled'],
+.track-stage[data-stage='expired'] {
+  border-left-color: #c0392b;
+}
+
+.track-details {
+  margin: 1.2rem 0;
+}
+
+.track-steps {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.track-steps li {
+  position: relative;
+  padding: 0.4rem 0 0.4rem 1.8rem;
+  color: var(--muted);
+}
+
+.track-steps li::before {
+  position: absolute;
+  top: 0.55rem;
+  left: 0;
+  width: 1.1rem;
+  height: 1.1rem;
+  content: '';
+  border: 2px solid var(--border);
+  border-radius: 50%;
+}
+
+.track-steps li[data-done='true'] {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.track-steps li[data-done='true']::before {
+  background: #1f7a4d;
+  border-color: #1f7a4d;
+}
+
+/* ---- About: the food and the box ---- */
+
+.food-scene {
+  margin: 1.5rem 0 0;
+}
+
+.food-scene-canvas {
+  width: 100%;
+  height: 17rem;
+  background: linear-gradient(#f6faf6, #eaf3ec);
+  border-radius: 14px;
+}
+
+.food-scene-canvas canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  touch-action: none; /* so dragging food does not scroll the page */
+}
+
+.food-scene .hint {
+  margin: 0.4rem 0 0;
+  text-align: center;
 }

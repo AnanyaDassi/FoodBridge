@@ -18,6 +18,7 @@ import LoginPage from './pages/LoginPage.tsx'
 import RolePage from './pages/RolePage.tsx'
 import SettingsPage from './pages/SettingsPage.tsx'
 import SignUpPage from './pages/SignUpPage.tsx'
+import TrackPage from './pages/TrackPage.tsx'
 
 // These pages bring their own logo and layout, so the site header and footer are hidden.
 const AUTH_PATHS = ['/login', '/signup', '/forgot-password']
@@ -54,6 +55,7 @@ const routes = (
     />
     <Route path="/history" element={<HistoryPage />} />
     <Route path="/settings" element={<SettingsPage />} />
+    <Route path="/track/:id" element={<TrackPage />} />
     <Route
       path="/admin"
       element={

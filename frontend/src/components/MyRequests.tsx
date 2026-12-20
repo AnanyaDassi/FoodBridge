@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react'
-import { STATUS_LABELS, categoryLabel, unitLabel } from '../lib/donations.ts'
+import { Link } from 'react-router'
+import { categoryLabel, unitLabel } from '../lib/donations.ts'
 import { formatDate } from '../lib/format.ts'
-import { REQUEST_LABELS, listMyRequests, type MyRequest } from '../lib/requests.ts'
+import { REQUEST_LABELS, listMyRequests, requestProgress, type MyRequest } from '../lib/requests.ts'
 
 /** What the NGO has asked for, and what the donors answered. */
 export default function MyRequests({ reloadKey }: { reloadKey: number }) {
@@ -40,7 +41,8 @@ export default function MyRequests({ reloadKey }: { reloadKey: number }) {
         </p>
       ) : requests.length === 0 ? (
         <div className="empty">
-          <p>You have not requested any donations yet.</p>
+          <p>No open requests.</p>
+          <p className="hint">Declined and delivered requests are in your history.</p>
         </div>
       ) : (
         <div className="table-wrap">
@@ -54,42 +56,54 @@ export default function MyRequests({ reloadKey }: { reloadKey: number }) {
               </tr>
             </thead>
             <tbody>
-              {requests.map((r) => (
-                <tr key={r.id}>
-                  <td>
-                    <strong>{r.donation.title}</strong>
-                    <span className="cell-sub">
-                      {r.donation.quantity} {unitLabel(r.donation.unit)} ·{' '}
-                      {categoryLabel(r.donation.category)}
-                    </span>
-                  </td>
-                  <td className="nowrap">
-                    {formatDate(r.createdAt)}
-                    {r.decidedAt && (
-                      <span className="cell-sub">Answered {formatDate(r.decidedAt)}</span>
-                    )}
-                  </td>
-                  {/* The address is shared only once the donor has said yes. */}
-                  <td>
-                    {r.status === 'approved' ? r.donation.pickupAddress : '—'}
-                    {r.volunteer && (
+              {requests.map((r) => {
+                const progress = requestProgress(r.donation.status, !!r.volunteer)
+                return (
+                  <tr key={r.id}>
+                    <td>
+                      <strong>{r.donation.title}</strong>
                       <span className="cell-sub">
-                        Volunteer: {r.volunteer.name} · {r.volunteer.phone}
+                        {r.donation.quantity} {unitLabel(r.donation.unit)} ·{' '}
+                        {categoryLabel(r.donation.category)}
                       </span>
-                    )}
-                  </td>
-                  <td>
-                    <span className="status" data-status={`request-${r.status}`}>
-                      {REQUEST_LABELS[r.status]}
-                    </span>
-                    {r.status === 'approved' && (
-                      <span className="cell-sub">
-                        {STATUS_LABELS[r.donation.status] ?? r.donation.status}
-                      </span>
-                    )}
-                  </td>
-                </tr>
-              ))}
+                    </td>
+                    <td className="nowrap">
+                      {formatDate(r.createdAt)}
+                      {r.decidedAt && (
+                        <span className="cell-sub">Answered {formatDate(r.decidedAt)}</span>
+                      )}
+                    </td>
+                    {/* The address is shared only once the donor has said yes. */}
+                    <td>
+                      {r.status === 'approved' ? r.donation.pickupAddress : '—'}
+                      {r.volunteer && (
+                        <span className="cell-sub">
+                          Volunteer: {r.volunteer.name} · {r.volunteer.phone}
+                        </span>
+                      )}
+                    </td>
+                    <td>
+                      {r.status === 'approved' ? (
+                        <>
+                          <span className="status" data-status={r.donation.status}>
+                            {progress.label}
+                          </span>
+                          {progress.detail && <span className="cell-sub">{progress.detail}</span>}
+                        </>
+                      ) : (
+                        <span className="status" data-status={`request-${r.status}`}>
+                          {REQUEST_LABELS[r.status]}
+                        </span>
+                      )}
+                      {r.status === 'approved' && (
+                        <Link className="cell-sub" to={`/track/${r.donation.id}`}>
+                          Track
+                        </Link>
+                      )}
+                    </td>
+                  </tr>
+                )
+              })}
             </tbody>
           </table>
         </div>

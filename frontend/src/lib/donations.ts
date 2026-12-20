@@ -30,6 +30,15 @@ export const STATUS_LABELS: Record<string, string> = {
   expired: 'Expired',
 }
 
+/**
+ * The words for a donation's status. A donation handed to a volunteer who has not said yes is
+ * still waiting: the person only hears about a volunteer once they accept.
+ */
+export function donationStatusLabel(status: string, hasVolunteer: boolean) {
+  if (status === 'assigned' && !hasVolunteer) return 'Waiting for a volunteer to accept'
+  return STATUS_LABELS[status] ?? status
+}
+
 export const categoryLabel = (value: string) =>
   CATEGORIES.find((c) => c.value === value)?.label ?? value
 export const unitLabel = (value: string) =>

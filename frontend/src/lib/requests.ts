@@ -15,6 +15,22 @@ export const REQUEST_LABELS: Record<RequestStatus, string> = {
   declined: 'Declined',
 }
 
+/**
+ * What an NGO reads on an approved request: waiting for the pickup, on the way, then delivered.
+ * `detail` says a little more while the food has not been collected yet.
+ */
+export function requestProgress(donationStatus: string, hasVolunteer: boolean) {
+  if (donationStatus === 'picked_up') return { label: 'On the way', detail: null }
+  if (donationStatus === 'delivered') return { label: 'Delivered', detail: null }
+  const detail =
+    donationStatus === 'assigned'
+      ? hasVolunteer
+        ? 'Volunteer accepted and is going to collect it'
+        : 'Waiting for a volunteer to accept'
+      : 'Looking for a volunteer'
+  return { label: 'Waiting for pickup', detail }
+}
+
 export const AVAILABLE_PAGE_SIZE = 10
 
 /** What the NGO has chosen in the filter menu. "" means that filter is off. */

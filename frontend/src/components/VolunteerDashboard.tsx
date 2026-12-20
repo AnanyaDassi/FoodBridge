@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react'
 import { ApiError } from '../lib/api.ts'
-import { STATUS_LABELS, categoryLabel, unitLabel } from '../lib/donations.ts'
+import { categoryLabel, unitLabel } from '../lib/donations.ts'
 import { formatDate } from '../lib/format.ts'
 import {
+  PICKUP_LABELS,
+  acceptPickup,
   declinePickup,
   getVolunteerHome,
   markDelivered,
@@ -11,6 +13,8 @@ import {
   type VolunteerHome,
 } from '../lib/volunteer.ts'
 import { useAuth } from '../lib/authContext.ts'
+import PickupRoute from './PickupRoute.tsx'
+import RouteMap from './RouteMap.tsx'
 import Switch from './Switch.tsx'
 
 /** The volunteer's page: the availability switch, and the pickup they have been given. */
@@ -119,7 +123,7 @@ export default function VolunteerDashboard() {
             <div className="donation-top">
               <h3>{current.donation.title}</h3>
               <span className="status" data-status={current.status}>
-                {STATUS_LABELS[current.status]}
+                {PICKUP_LABELS[current.status]}
               </span>
             </div>
             <p className="donation-meta">
@@ -127,7 +131,7 @@ export default function VolunteerDashboard() {
               {categoryLabel(current.donation.category)}
             </p>
             <p>
-              <strong>Expires</strong> {formatDate(current.donation.expiresAt)}
+              <strong>Pick up by</strong> {formatDate(current.donation.expiresAt)}
             </p>
             {current.donation.notes && <p className="hint">{current.donation.notes}</p>}
 
@@ -136,7 +140,7 @@ export default function VolunteerDashboard() {
               <dd>
                 {current.donation.pickupAddress}
                 <span className="cell-sub">
-                  {current.distanceKm} km from your home · {current.donor.name}
+                  {current.distanceKm} km from your home (straight line) · {current.donor.name}
                 </span>
               </dd>
               <dt>Deliver to</dt>
@@ -153,17 +157,56 @@ export default function VolunteerDashboard() {
               </dd>
             </dl>
 
+            {/* Once accepted: the way from where you are to the pickup. */}
+            {current.status === 'accepted' && current.route && (
+              <PickupRoute home={profile} pickup={current.route.pickup} vehicle={profile.vehicle} />
+            )}
+            {/* Once collected: the way from the pickup to the NGO. */}
+            {current.status === 'picked_up' && current.route?.ngo && (
+              <RouteMap
+                from={current.route.pickup}
+                to={current.route.ngo}
+                fromLabel="Pickup"
+                toLabel={current.ngo?.name ?? 'NGO'}
+                vehicle={profile.vehicle}
+              />
+            )}
+
             <div className="pickup-actions">
-              {current.status === 'assigned' ? (
+              {current.status === 'picked_up' ? (
+                <button
+                  type="button"
+                  className="button small approve"
+                  disabled={busy}
+                  onClick={() =>
+                    run(() => markDelivered(current.id), 'Delivered. Thank you for helping!')
+                  }
+                >
+                  Mark delivered
+                </button>
+              ) : (
                 <>
-                  <button
-                    type="button"
-                    className="button small approve"
-                    disabled={busy}
-                    onClick={() => run(() => markPickedUp(current.id))}
-                  >
-                    Mark picked up
-                  </button>
+                  {current.status === 'assigned' ? (
+                    <button
+                      type="button"
+                      className="button small approve"
+                      disabled={busy}
+                      onClick={() =>
+                        run(() => acceptPickup(current.id), 'Accepted. The route is below.')
+                      }
+                    >
+                      Accept pickup
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      className="button small approve"
+                      disabled={busy}
+                      onClick={() => run(() => markPickedUp(current.id))}
+                    >
+                      Mark picked up
+                    </button>
+                  )}
                   {asking ? (
                     <span className="pickup-ask">
                       <span className="request-ask">Give this pickup up?</span>
@@ -197,17 +240,6 @@ export default function VolunteerDashboard() {
                     </button>
                   )}
                 </>
-              ) : (
-                <button
-                  type="button"
-                  className="button small approve"
-                  disabled={busy}
-                  onClick={() =>
-                    run(() => markDelivered(current.id), 'Delivered. Thank you for helping!')
-                  }
-                >
-                  Mark delivered
-                </button>
               )}
             </div>
           </div>

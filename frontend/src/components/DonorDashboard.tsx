@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
+import { Link } from 'react-router'
 import {
-  STATUS_LABELS,
+  donationStatusLabel,
   categoryLabel,
   listMyDonations,
   unitLabel,
@@ -70,7 +71,7 @@ export default function DonorDashboard() {
               <div className="donation-top">
                 <h3>{d.title}</h3>
                 <span className="status" data-status={d.status}>
-                  {STATUS_LABELS[d.status] ?? d.status}
+                  {donationStatusLabel(d.status, !!d.volunteer)}
                 </span>
               </div>
               <p className="donation-meta">
@@ -92,6 +93,13 @@ export default function DonorDashboard() {
                 <p>
                   <strong>Volunteer</strong> {d.volunteer.name} · {d.volunteer.phone}
                 </p>
+              )}
+              {d.approvedNgo && (
+                <div className="card-actions">
+                  <Link className="button small" to={`/track/${d.id}`}>
+                    Track
+                  </Link>
+                </div>
               )}
               {d.status === 'requested' && !!d.pendingRequests && (
                 <div className="card-actions">
