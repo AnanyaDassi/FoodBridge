@@ -14,6 +14,7 @@ import { tryAssign } from "../domain/assignment.js";
 import { assertTransition } from "../domain/donationStatus.js";
 import { isUniqueViolation } from "../db/errors.js";
 import { Refusal, badRequest } from "../http.js";
+import { notify, resolve } from "../notifications/notify.js";
 import { byDonationQuerySchema, createRequestSchema, idSchema } from "./schemas.js";
 
 export const requestsRouter = Router();
@@ -72,6 +73,12 @@ requestsRouter.post("/", ngoOnly, async (req, res, next) => {
           .set({ status: "requested", updatedAt: new Date() })
           .where(eq(donations.id, donation.id));
       }
+      await notify(tx, donation.donorId, {
+        type: "request_received",
+        message: `${org.name} asked for ${donation.title}.`,
+        link: "/donor",
+        refId: request!.id,
+      });
       return request!;
     });
 
@@ -246,6 +253,26 @@ requestsRouter.post("/:id/approve", donorOnly, async (req, res, next) => {
         );
       await tx.update(donations).set({ status: "approved", updatedAt: now }).where(eq(donations.id, donation.id));
 
+      // The donor has answered every request for this donation; tell each NGO how it went.
+      const all = await tx
+        .select({ id: donationRequests.id, ownerUserId: organizations.ownerUserId })
+        .from(donationRequests)
+        .innerJoin(organizations, eq(organizations.id, donationRequests.organizationId))
+        .where(eq(donationRequests.donationId, donation.id));
+      await resolve(tx, ["request_received"], all.map((r) => r.id));
+      await notify(tx, all.filter((r) => r.id === request.id).map((r) => r.ownerUserId), {
+        type: "request_approved",
+        message: `Your request for ${donation.title} was approved.`,
+        link: "/ngo",
+        refId: request.id,
+      });
+      await notify(tx, all.filter((r) => r.id !== request.id).map((r) => r.ownerUserId), {
+        type: "request_declined",
+        message: `Your request for ${donation.title} was not chosen.`,
+        link: "/ngo",
+        refId: donation.id,
+      });
+
       // Approved food goes straight to the nearest free volunteer, if there is one.
       return tryAssign(tx, { ...donation, status: "approved" });
     });
@@ -293,6 +320,20 @@ requestsRouter.post("/:id/reject", donorOnly, async (req, res, next) => {
         .update(donationRequests)
         .set({ status: "declined", decidedAt: now })
         .where(eq(donationRequests.id, request.id));
+
+      const [owner] = await tx
+        .select({ ownerUserId: organizations.ownerUserId })
+        .from(organizations)
+        .where(eq(organizations.id, request.organizationId));
+      await resolve(tx, ["request_received"], request.id);
+      if (owner) {
+        await notify(tx, owner.ownerUserId, {
+          type: "request_declined",
+          message: `Your request for ${donation.title} was declined.`,
+          link: "/ngo",
+          refId: donation.id,
+        });
+      }
 
       const [waiting] = await tx
         .select({ n: count() })

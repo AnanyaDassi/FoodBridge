@@ -6,6 +6,7 @@ import { db } from "../db/client.js";
 import { organizations, roleApplications, userRoles, users, volunteerProfiles } from "../db/schema.js";
 import { isUniqueViolation } from "../db/errors.js";
 import { Refusal, badRequest } from "../http.js";
+import { notify, resolve } from "../notifications/notify.js";
 import { ngoDetailsSchema, volunteerDetailsSchema } from "../applications/schemas.js";
 import { listQuerySchema, rejectSchema } from "./schemas.js";
 
@@ -137,6 +138,18 @@ adminRouter.post("/applications/:id/approve", async (req, res, next) => {
         .insert(userRoles)
         .values({ userId: app.userId, role: app.role, grantedBy: adminId })
         .onConflictDoNothing();
+
+      // Settled: no admin needs to look at it any more, and the applicant is told.
+      await resolve(tx, ["application_waiting"], app.id);
+      await notify(tx, app.userId, {
+        type: "application_decided",
+        message:
+          app.role === "ngo"
+            ? "Your NGO application was approved. You can now request donations."
+            : "Your volunteer application was approved. Switch availability on to get pickups.",
+        link: app.role === "ngo" ? "/ngo" : "/volunteer",
+        refId: app.id,
+      });
     });
 
     res.json({ status: "approved" });
@@ -170,8 +183,17 @@ adminRouter.post("/applications/:id/reject", async (req, res, next) => {
         rejectionReason: parsed.data.reason,
       })
       .where(and(eq(roleApplications.id, id), eq(roleApplications.status, "pending")))
-      .returning({ id: roleApplications.id });
+      .returning({ id: roleApplications.id, userId: roleApplications.userId, role: roleApplications.role });
 
+    if (updated) {
+      await resolve(db, ["application_waiting"], updated.id);
+      await notify(db, updated.userId, {
+        type: "application_decided",
+        message: `Your ${updated.role === "ngo" ? "NGO" : "volunteer"} application was rejected: ${parsed.data.reason}`.slice(0, 300),
+        link: updated.role === "ngo" ? "/ngo" : "/volunteer",
+        refId: updated.id,
+      });
+    }
     if (!updated) {
       const [existing] = await db.select({ id: roleApplications.id }).from(roleApplications).where(eq(roleApplications.id, id));
       res.status(existing ? 409 : 404).json({ error: existing ? "This application was already decided." : "Application not found" });

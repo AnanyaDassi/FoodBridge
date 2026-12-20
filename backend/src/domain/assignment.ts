@@ -2,7 +2,16 @@ import { and, asc, eq, gt, inArray, notExists, or, sql } from "drizzle-orm";
 import { haversineKm } from "../algorithms/haversine.js";
 import { db } from "../db/client.js";
 import { isUniqueViolation } from "../db/errors.js";
-import { assignments, donations, userRoles, volunteerProfiles } from "../db/schema.js";
+import {
+  assignments,
+  donationRequests,
+  donations,
+  organizations,
+  userRoles,
+  users,
+  volunteerProfiles,
+} from "../db/schema.js";
+import { notify } from "../notifications/notify.js";
 import { assertTransition } from "./donationStatus.js";
 
 /** Either the database itself or a transaction. */
@@ -66,12 +75,16 @@ export async function tryAssign(tx: Tx, donation: Donation): Promise<boolean> {
     try {
       // A nested transaction, so a clash with a simultaneous assignment can be undone and the next volunteer tried.
       await tx.transaction(async (step) => {
-        await step.insert(assignments).values({ donationId: donation.id, volunteerUserId: volunteer.userId });
+        const [created] = await step
+          .insert(assignments)
+          .values({ donationId: donation.id, volunteerUserId: volunteer.userId })
+          .returning({ id: assignments.id });
         assertTransition("approved", "assigned");
         await step
           .update(donations)
           .set({ status: "assigned", updatedAt: new Date() })
           .where(eq(donations.id, donation.id));
+        await tellAboutAssignment(step, donation, volunteer.userId, created!.id, volunteer.km);
       });
       return true;
     } catch (err) {
@@ -81,6 +94,44 @@ export async function tryAssign(tx: Tx, donation: Donation): Promise<boolean> {
     }
   }
   return false;
+}
+
+/** Tell the donor, the NGO that was chosen and the volunteer that a pickup has been arranged. */
+async function tellAboutAssignment(
+  tx: Tx,
+  donation: Donation,
+  volunteerUserId: string,
+  assignmentId: string,
+  km: number,
+) {
+  const [volunteer] = await tx.select({ name: users.name }).from(users).where(eq(users.id, volunteerUserId));
+  const [ngo] = await tx
+    .select({ ownerUserId: organizations.ownerUserId, name: organizations.name })
+    .from(donationRequests)
+    .innerJoin(organizations, eq(organizations.id, donationRequests.organizationId))
+    .where(and(eq(donationRequests.donationId, donation.id), eq(donationRequests.status, "approved")));
+  const who = volunteer?.name ?? "A volunteer";
+
+  await notify(tx, donation.donorId, {
+    type: "volunteer_assigned",
+    message: `${who} will pick up ${donation.title}.`,
+    link: "/donor",
+    refId: assignmentId,
+  });
+  if (ngo) {
+    await notify(tx, ngo.ownerUserId, {
+      type: "volunteer_assigned_ngo",
+      message: `${who} is collecting ${donation.title} for you.`,
+      link: "/ngo",
+      refId: assignmentId,
+    });
+  }
+  await notify(tx, volunteerUserId, {
+    type: "pickup_assigned",
+    message: `New pickup: ${donation.title}, ${(Math.round(km * 10) / 10).toFixed(1)} km from you.`,
+    link: "/volunteer",
+    refId: assignmentId,
+  });
 }
 
 /**

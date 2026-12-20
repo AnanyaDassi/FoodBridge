@@ -8,6 +8,7 @@ import { assignments, donationRequests, donations, organizations, users, volunte
 import { assignWaiting, type Tx } from "../domain/assignment.js";
 import { assertTransition } from "../domain/donationStatus.js";
 import { Refusal, badRequest } from "../http.js";
+import { notify, resolve } from "../notifications/notify.js";
 
 export const volunteersRouter = Router();
 
@@ -110,6 +111,16 @@ volunteersRouter.put("/availability", async (req, res, next) => {
   }
 });
 
+/** The owner login of the NGO the donor chose for a donation. */
+async function chosenNgoOwner(tx: Tx, donationId: string): Promise<string | undefined> {
+  const [row] = await tx
+    .select({ ownerUserId: organizations.ownerUserId })
+    .from(donationRequests)
+    .innerJoin(organizations, eq(organizations.id, donationRequests.organizationId))
+    .where(and(eq(donationRequests.donationId, donationId), eq(donationRequests.status, "approved")));
+  return row?.ownerUserId;
+}
+
 type Step = "picked-up" | "delivered" | "decline";
 
 /**
@@ -139,6 +150,23 @@ async function step(userId: string, assignmentId: string, action: Step) {
       assertTransition("assigned", "picked_up");
       await tx.update(assignments).set({ status: "picked_up", pickedUpAt: now }).where(eq(assignments.id, assignment.id));
       await tx.update(donations).set({ status: "picked_up", updatedAt: now }).where(eq(donations.id, donation.id));
+      // "A volunteer is coming" is old news now; the volunteer has the food.
+      await resolve(tx, ["pickup_assigned", "volunteer_assigned", "volunteer_assigned_ngo"], assignment.id);
+      await notify(tx, donation.donorId, {
+        type: "picked_up",
+        message: `${donation.title} has been picked up.`,
+        link: "/donor",
+        refId: assignment.id,
+      });
+      const ngoOwner = await chosenNgoOwner(tx, donation.id);
+      if (ngoOwner) {
+        await notify(tx, ngoOwner, {
+          type: "picked_up",
+          message: `${donation.title} is on its way to you.`,
+          link: "/ngo",
+          refId: assignment.id,
+        });
+      }
     } else if (action === "delivered") {
       if (assignment.status !== "picked_up" || donation.status !== "picked_up") {
         throw new Refusal(409, "Mark it as picked up first.");
@@ -146,6 +174,22 @@ async function step(userId: string, assignmentId: string, action: Step) {
       assertTransition("picked_up", "delivered");
       await tx.update(assignments).set({ status: "delivered", deliveredAt: now }).where(eq(assignments.id, assignment.id));
       await tx.update(donations).set({ status: "delivered", updatedAt: now }).where(eq(donations.id, donation.id));
+      await resolve(tx, ["picked_up"], assignment.id);
+      const ngoOwner = await chosenNgoOwner(tx, donation.id);
+      await notify(tx, donation.donorId, {
+        type: "delivered",
+        message: `${donation.title} was delivered.`,
+        link: "/donor",
+        refId: assignment.id,
+      });
+      if (ngoOwner) {
+        await notify(tx, ngoOwner, {
+          type: "delivered",
+          message: `${donation.title} was delivered to you.`,
+          link: "/ngo",
+          refId: assignment.id,
+        });
+      }
       await assignWaiting(tx); // I am free again
     } else {
       // Declining is only possible before the food is collected.
@@ -155,6 +199,8 @@ async function step(userId: string, assignmentId: string, action: Step) {
       assertTransition("assigned", "approved");
       await tx.update(assignments).set({ status: "declined", declinedAt: now }).where(eq(assignments.id, assignment.id));
       await tx.update(donations).set({ status: "approved", updatedAt: now }).where(eq(donations.id, donation.id));
+      // The donor and NGO were told this volunteer was coming; they are not any more.
+      await resolve(tx, ["volunteer_assigned", "volunteer_assigned_ngo", "pickup_assigned"], assignment.id);
       await assignWaiting(tx); // offer it to the next volunteer
     }
     return loadHome(tx, userId);

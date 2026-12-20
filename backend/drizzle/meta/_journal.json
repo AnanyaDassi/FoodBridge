@@ -43,6 +43,13 @@
       "when": 1797762090849,
       "tag": "0005_rapid_dormammu",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1797763045404,
+      "tag": "0006_simple_network",
+      "breakpoints": true
     }
   ]
 }

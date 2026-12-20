@@ -1,4 +1,4 @@
-import { eq, like } from "drizzle-orm";
+import { eq, like, sql } from "drizzle-orm";
 import request from "supertest";
 import { afterAll, beforeEach, describe, expect, it } from "vitest";
 import { createApp } from "../app.js";
@@ -16,6 +16,11 @@ async function cleanup() {
   const testUsers = await db.select({ id: users.id }).from(users).where(like(users.email, "%@apply-test.example"));
   for (const u of testUsers) await db.delete(organizations).where(eq(organizations.ownerUserId, u.id));
   await db.delete(users).where(like(users.email, "%@apply-test.example"));
+  // New applications alert every admin, including real ones. Remove the alerts whose application is gone.
+  await db.execute(
+    sql`delete from notifications where type = 'application_waiting'
+        and ref_id not in (select id from role_applications)`,
+  );
 }
 
 beforeEach(cleanup);

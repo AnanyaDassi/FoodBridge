@@ -289,3 +289,47 @@ export const assignments = pgTable(
       .where(sql`${t.status} in ('assigned', 'picked_up')`),
   ],
 );
+
+export const NOTIFICATION_TYPES = [
+  "request_received", // donor: an NGO asked for your donation
+  "request_approved", // NGO: the donor chose you
+  "request_declined", // NGO: the donor turned you down
+  "volunteer_assigned", // donor: a volunteer will pick it up
+  "volunteer_assigned_ngo", // NGO: a volunteer is collecting your food
+  "pickup_assigned", // volunteer: you have a new pickup
+  "picked_up", // donor and NGO: the food was collected
+  "delivered", // donor and NGO: the food arrived
+  "application_waiting", // admin: someone applied for a role
+  "application_decided", // applicant: an admin approved or rejected
+] as const;
+export type NotificationType = (typeof NOTIFICATION_TYPES)[number];
+
+/**
+ * Something a person should look at. Reading a notification deletes it, and so does
+ * doing what it asked for, so every row here is unread.
+ */
+export const notifications = pgTable(
+  "notifications",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    userId: uuid("user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "cascade" }),
+    type: text("type").notNull(),
+    // Written when it happened, so it still reads well after the data changes.
+    message: text("message").notNull(),
+    // The page to open when it is clicked, like "/donor".
+    link: text("link").notNull(),
+    // What it is about (a request, an assignment, an application), so it can be removed when that is settled.
+    refId: uuid("ref_id"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    check("notifications_type", sql`${t.type} in (${sql.raw(NOTIFICATION_TYPES.map((x) => `'${x}'`).join(", "))})`),
+    check("notifications_message_length", sql`char_length(${t.message}) between 1 and 300`),
+    // "My notifications, newest first"
+    index("notifications_user_idx").on(t.userId, t.createdAt),
+    // "Remove the ones about this request"
+    index("notifications_ref_idx").on(t.type, t.refId),
+  ],
+);

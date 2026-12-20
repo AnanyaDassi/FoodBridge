@@ -3,7 +3,8 @@ import { Router, type NextFunction, type Request, type Response } from "express"
 import type { z } from "zod";
 import { requireAuth } from "../auth/middleware.js";
 import { db } from "../db/client.js";
-import { roleApplications } from "../db/schema.js";
+import { roleApplications, users } from "../db/schema.js";
+import { adminIds, notify } from "../notifications/notify.js";
 import { isUniqueViolation } from "../db/errors.js";
 import { badRequest } from "../http.js";
 import { ngoDetailsSchema, roleQuerySchema, volunteerDetailsSchema } from "./schemas.js";
@@ -39,11 +40,21 @@ function applyFor(role: "ngo" | "volunteer", schema: z.ZodType, alreadyMessage: 
       }
 
       try {
-        const [created] = await db
-          .insert(roleApplications)
-          .values({ userId: req.user!.id, role, details: parsed.data })
-          .returning();
-        res.status(201).json({ application: toJson(created!) });
+        const created = await db.transaction(async (tx) => {
+          const [row] = await tx
+            .insert(roleApplications)
+            .values({ userId: req.user!.id, role, details: parsed.data })
+            .returning();
+          const [me] = await tx.select({ name: users.name }).from(users).where(eq(users.id, req.user!.id));
+          await notify(tx, await adminIds(tx), {
+            type: "application_waiting",
+            message: `${me?.name ?? "Someone"} applied to be ${role === "ngo" ? "an NGO" : "a volunteer"}.`,
+            link: "/admin",
+            refId: row!.id,
+          });
+          return row!;
+        });
+        res.status(201).json({ application: toJson(created) });
       } catch (err) {
         // The database allows only one waiting application per person and role.
         if (isUniqueViolation(err)) {
