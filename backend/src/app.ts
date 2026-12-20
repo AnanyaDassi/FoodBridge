@@ -7,6 +7,7 @@ import { applicationsRouter } from "./applications/routes.js";
 import { authRouter } from "./auth/routes.js";
 import { donationsRouter } from "./donations/routes.js";
 import { organizationsRouter } from "./organizations/routes.js";
+import { requestsRouter } from "./requests/routes.js";
 
 export function createApp() {
   const app = express();
@@ -24,6 +25,7 @@ export function createApp() {
   app.use("/api/applications", applicationsRouter);
   app.use("/api/donations", donationsRouter);
   app.use("/api/organizations", organizationsRouter);
+  app.use("/api/requests", requestsRouter);
 
   // Unknown route -> JSON 404
   app.use((_req, res) => {

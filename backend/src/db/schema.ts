@@ -208,3 +208,40 @@ export const volunteerProfiles = pgTable(
     check("volunteer_profiles_lng_range", sql`${t.lng} between -180 and 180`),
   ],
 );
+
+export const REQUEST_STATUSES = ["pending", "approved", "declined"] as const;
+export type RequestStatus = (typeof REQUEST_STATUSES)[number];
+export const requestStatusEnum = pgEnum("request_status", REQUEST_STATUSES);
+
+/**
+ * An NGO asking for a donation. Several NGOs can ask for the same donation;
+ * the donor approves one and the rest are declined.
+ */
+export const donationRequests = pgTable(
+  "donation_requests",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // A request means nothing without its donation, so it goes away with it.
+    donationId: uuid("donation_id")
+      .notNull()
+      .references(() => donations.id, { onDelete: "cascade" }),
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organizations.id, { onDelete: "restrict" }),
+    status: requestStatusEnum("status").notNull().default("pending"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    decidedAt: timestamp("decided_at", { withTimezone: true }),
+  },
+  (t) => [
+    // Pending means the donor has not decided; anything else has a decision time.
+    check("donation_requests_decided", sql`(${t.status} = 'pending') = (${t.decidedAt} is null)`),
+    // An NGO asks for a donation only once.
+    uniqueIndex("donation_requests_one_per_ngo").on(t.donationId, t.organizationId),
+    // A donation goes to one NGO.
+    uniqueIndex("donation_requests_one_approved")
+      .on(t.donationId)
+      .where(sql`${t.status} = 'approved'`),
+    // "My requests"
+    index("donation_requests_org_idx").on(t.organizationId, t.createdAt),
+  ],
+);

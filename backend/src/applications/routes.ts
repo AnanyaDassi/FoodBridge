@@ -4,7 +4,7 @@ import type { z } from "zod";
 import { requireAuth } from "../auth/middleware.js";
 import { db } from "../db/client.js";
 import { roleApplications } from "../db/schema.js";
-import { badRequest } from "../http.js";
+import { badRequest, isUniqueViolation } from "../http.js";
 import { ngoDetailsSchema, roleQuerySchema, volunteerDetailsSchema } from "./schemas.js";
 
 export const applicationsRouter = Router();
@@ -23,11 +23,6 @@ function toJson(row: typeof roleApplications.$inferSelect) {
     reviewedAt: row.reviewedAt?.toISOString() ?? null,
     rejectionReason: row.rejectionReason,
   };
-}
-
-function isUniqueViolation(err: unknown): boolean {
-  const e = err as { code?: string; cause?: { code?: string } };
-  return e?.code === "23505" || e?.cause?.code === "23505";
 }
 
 /** Apply for a role that needs approval. An admin decides later. */

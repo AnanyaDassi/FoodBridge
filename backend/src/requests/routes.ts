@@ -1,0 +1,299 @@
+import { and, asc, count, desc, eq, ne, sql } from "drizzle-orm";
+import { Router } from "express";
+import { requireAuth, requireRole } from "../auth/middleware.js";
+import { db } from "../db/client.js";
+import { donationRequests, donations, organizations } from "../db/schema.js";
+import { assertTransition } from "../domain/donationStatus.js";
+import { badRequest, isUniqueViolation } from "../http.js";
+import { byDonationQuerySchema, createRequestSchema, idSchema } from "./schemas.js";
+
+export const requestsRouter = Router();
+
+requestsRouter.use(requireAuth);
+const donorOnly = requireRole("donor");
+const ngoOnly = requireRole("ngo");
+
+/** Stops a transaction and answers with this status and message. */
+class Refusal extends Error {
+  constructor(
+    public readonly status: number,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+async function myOrganization(userId: string) {
+  const [org] = await db.select().from(organizations).where(eq(organizations.ownerUserId, userId));
+  return org;
+}
+
+/** An NGO asks for a donation. The first request moves the donation from available to requested. */
+requestsRouter.post("/", ngoOnly, async (req, res, next) => {
+  try {
+    const parsed = createRequestSchema.safeParse(req.body);
+    if (!parsed.success) return badRequest(res, parsed.error);
+
+    const org = await myOrganization(req.user!.id);
+    if (!org) {
+      res.status(409).json({ error: "No organization is linked to this account" });
+      return;
+    }
+
+    const created = await db.transaction(async (tx) => {
+      // Lock the donation so two requests (or a request and an approval) cannot cross.
+      const [donation] = await tx
+        .select()
+        .from(donations)
+        .where(eq(donations.id, parsed.data.donationId))
+        .for("update");
+      if (!donation) throw new Refusal(404, "Donation not found");
+      if (
+        (donation.status !== "available" && donation.status !== "requested") ||
+        donation.expiresAt.getTime() <= Date.now()
+      ) {
+        throw new Refusal(409, "This donation is no longer available.");
+      }
+
+      let request;
+      try {
+        [request] = await tx
+          .insert(donationRequests)
+          .values({ donationId: donation.id, organizationId: org.id })
+          .returning();
+      } catch (err) {
+        if (isUniqueViolation(err)) throw new Refusal(409, "You have already requested this donation.");
+        throw err;
+      }
+
+      if (donation.status === "available") {
+        assertTransition("available", "requested");
+        await tx
+          .update(donations)
+          .set({ status: "requested", updatedAt: new Date() })
+          .where(eq(donations.id, donation.id));
+      }
+      return request!;
+    });
+
+    res.status(201).json({
+      request: { id: created.id, status: created.status, createdAt: created.createdAt.toISOString() },
+    });
+  } catch (err) {
+    if (err instanceof Refusal) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    next(err);
+  }
+});
+
+/** The requests my organization has made, newest first, with how each one ended up. */
+requestsRouter.get("/mine", ngoOnly, async (req, res, next) => {
+  try {
+    const org = await myOrganization(req.user!.id);
+    if (!org) {
+      res.json({ requests: [] });
+      return;
+    }
+    const rows = await db
+      .select({ request: donationRequests, donation: donations })
+      .from(donationRequests)
+      .innerJoin(donations, eq(donations.id, donationRequests.donationId))
+      .where(eq(donationRequests.organizationId, org.id))
+      .orderBy(desc(donationRequests.createdAt));
+
+    res.json({
+      requests: rows.map(({ request, donation }) => ({
+        id: request.id,
+        status: request.status,
+        createdAt: request.createdAt.toISOString(),
+        decidedAt: request.decidedAt?.toISOString() ?? null,
+        donation: {
+          id: donation.id,
+          title: donation.title,
+          category: donation.category,
+          quantity: Number(donation.quantity),
+          unit: donation.unit,
+          expiresAt: donation.expiresAt.toISOString(),
+          pickupAddress: donation.pickupAddress,
+          status: donation.status,
+        },
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** The NGOs asking for one of my donations, nearest to the pickup first, a page at a time. */
+requestsRouter.get("/by-donation/:donationId", donorOnly, async (req, res, next) => {
+  try {
+    const query = byDonationQuerySchema.safeParse(req.query);
+    if (!query.success) return badRequest(res, query.error);
+    const { page, pageSize } = query.data;
+
+    const id = idSchema.safeParse(req.params.donationId);
+    const [donation] = id.success
+      ? await db
+          .select()
+          .from(donations)
+          .where(and(eq(donations.id, id.data), eq(donations.donorId, req.user!.id)))
+      : [];
+    if (!donation) {
+      res.status(404).json({ error: "Donation not found" });
+      return;
+    }
+
+    const distanceKm = sql<number>`2 * 6371 * asin(sqrt(least(1,
+      power(sin(radians(${organizations.lat} - ${donation.pickupLat}::double precision) / 2), 2)
+      + cos(radians(${donation.pickupLat}::double precision)) * cos(radians(${organizations.lat}))
+        * power(sin(radians(${organizations.lng} - ${donation.pickupLng}::double precision) / 2), 2)
+    )))`;
+
+    // Declined requests are not shown: the donor has already answered them.
+    const where = and(eq(donationRequests.donationId, donation.id), ne(donationRequests.status, "declined"));
+    const [counted] = await db.select({ total: count() }).from(donationRequests).where(where);
+
+    const rows = await db
+      .select({ request: donationRequests, org: organizations, distanceKm })
+      .from(donationRequests)
+      .innerJoin(organizations, eq(organizations.id, donationRequests.organizationId))
+      .where(where)
+      .orderBy(asc(distanceKm), asc(donationRequests.createdAt), asc(donationRequests.id))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize);
+
+    res.json({
+      total: counted?.total ?? 0,
+      page,
+      pageSize,
+      requests: rows.map((r) => ({
+        id: r.request.id,
+        status: r.request.status,
+        createdAt: r.request.createdAt.toISOString(),
+        ngo: { name: r.org.name, address: r.org.address, phone: r.org.phone },
+        distanceKm: Math.round(Number(r.distanceKm) * 10) / 10,
+      })),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/** The donor picks one NGO. Every other waiting request for that donation is declined. */
+requestsRouter.post("/:id/approve", donorOnly, async (req, res, next) => {
+  try {
+    const id = idSchema.safeParse(req.params.id);
+    if (!id.success) {
+      res.status(404).json({ error: "Request not found" });
+      return;
+    }
+
+    await db.transaction(async (tx) => {
+      const [found] = await tx
+        .select({ request: donationRequests, donorId: donations.donorId })
+        .from(donationRequests)
+        .innerJoin(donations, eq(donations.id, donationRequests.donationId))
+        .where(eq(donationRequests.id, id.data));
+      // Someone else's donation looks the same as one that does not exist.
+      if (!found || found.donorId !== req.user!.id) throw new Refusal(404, "Request not found");
+
+      const [donation] = await tx
+        .select()
+        .from(donations)
+        .where(eq(donations.id, found.request.donationId))
+        .for("update");
+      const [request] = await tx.select().from(donationRequests).where(eq(donationRequests.id, id.data));
+
+      if (!donation || !request) throw new Refusal(404, "Request not found");
+      if (request.status !== "pending" || donation.status !== "requested") {
+        throw new Refusal(409, "This request can no longer be approved.");
+      }
+      if (donation.expiresAt.getTime() <= Date.now()) {
+        throw new Refusal(409, "This donation has expired.");
+      }
+      assertTransition("requested", "approved");
+
+      const now = new Date();
+      await tx
+        .update(donationRequests)
+        .set({ status: "approved", decidedAt: now })
+        .where(eq(donationRequests.id, request.id));
+      await tx
+        .update(donationRequests)
+        .set({ status: "declined", decidedAt: now })
+        .where(
+          and(
+            eq(donationRequests.donationId, donation.id),
+            eq(donationRequests.status, "pending"),
+            ne(donationRequests.id, request.id),
+          ),
+        );
+      await tx.update(donations).set({ status: "approved", updatedAt: now }).where(eq(donations.id, donation.id));
+    });
+
+    res.json({ status: "approved" });
+  } catch (err) {
+    if (err instanceof Refusal) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    next(err);
+  }
+});
+
+/**
+ * The donor turns one NGO down. Other requests keep waiting.
+ * If that was the last waiting request, the donation is open to requests again.
+ */
+requestsRouter.post("/:id/reject", donorOnly, async (req, res, next) => {
+  try {
+    const id = idSchema.safeParse(req.params.id);
+    if (!id.success) {
+      res.status(404).json({ error: "Request not found" });
+      return;
+    }
+
+    const donationStatus = await db.transaction(async (tx) => {
+      const [found] = await tx
+        .select({ donationId: donationRequests.donationId, donorId: donations.donorId })
+        .from(donationRequests)
+        .innerJoin(donations, eq(donations.id, donationRequests.donationId))
+        .where(eq(donationRequests.id, id.data));
+      // Someone else's donation looks the same as one that does not exist.
+      if (!found || found.donorId !== req.user!.id) throw new Refusal(404, "Request not found");
+
+      const [donation] = await tx.select().from(donations).where(eq(donations.id, found.donationId)).for("update");
+      const [request] = await tx.select().from(donationRequests).where(eq(donationRequests.id, id.data));
+      if (!donation || !request) throw new Refusal(404, "Request not found");
+      if (request.status !== "pending" || donation.status !== "requested") {
+        throw new Refusal(409, "This request can no longer be rejected.");
+      }
+
+      const now = new Date();
+      await tx
+        .update(donationRequests)
+        .set({ status: "declined", decidedAt: now })
+        .where(eq(donationRequests.id, request.id));
+
+      const [waiting] = await tx
+        .select({ n: count() })
+        .from(donationRequests)
+        .where(and(eq(donationRequests.donationId, donation.id), eq(donationRequests.status, "pending")));
+      if ((waiting?.n ?? 0) > 0) return donation.status;
+
+      assertTransition("requested", "available");
+      await tx.update(donations).set({ status: "available", updatedAt: now }).where(eq(donations.id, donation.id));
+      return "available" as const;
+    });
+
+    res.json({ status: "declined", donationStatus });
+  } catch (err) {
+    if (err instanceof Refusal) {
+      res.status(err.status).json({ error: err.message });
+      return;
+    }
+    next(err);
+  }
+});

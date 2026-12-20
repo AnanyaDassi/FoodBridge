@@ -1,16 +1,18 @@
-import { and, asc, eq, inArray } from "drizzle-orm";
+import { and, asc, count, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { Router } from "express";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { db } from "../db/client.js";
-import { donations } from "../db/schema.js";
+import { donationRequests, donations, organizations } from "../db/schema.js";
 import { ACTIVE_STATUSES } from "../domain/donationStatus.js";
 import { badRequest } from "../http.js";
-import { createDonationSchema } from "./schemas.js";
+import { availableQuerySchema, createDonationSchema } from "./schemas.js";
 
 export const donationsRouter = Router();
 
-// Everything here is for logged-in donors only.
-donationsRouter.use(requireAuth, requireRole("donor"));
+// Everyone here is logged in. Donors manage their donations; NGOs browse what is available.
+donationsRouter.use(requireAuth);
+const donorOnly = requireRole("donor");
+const ngoOnly = requireRole("ngo");
 
 /** The shape we send to the browser. Numbers as numbers, dates as ISO text. */
 function toJson(row: typeof donations.$inferSelect) {
@@ -30,7 +32,7 @@ function toJson(row: typeof donations.$inferSelect) {
   };
 }
 
-donationsRouter.post("/", async (req, res, next) => {
+donationsRouter.post("/", donorOnly, async (req, res, next) => {
   try {
     const parsed = createDonationSchema.safeParse(req.body);
     if (!parsed.success) return badRequest(res, parsed.error);
@@ -57,15 +59,114 @@ donationsRouter.post("/", async (req, res, next) => {
   }
 });
 
-/** My donations that are not finished yet, soonest expiry first. */
-donationsRouter.get("/mine", async (req, res, next) => {
+/** My donations that are not finished yet, soonest expiry first, with who has asked for them. */
+donationsRouter.get("/mine", donorOnly, async (req, res, next) => {
   try {
     const rows = await db
       .select()
       .from(donations)
       .where(and(eq(donations.donorId, req.user!.id), inArray(donations.status, [...ACTIVE_STATUSES])))
       .orderBy(asc(donations.expiresAt));
-    res.json({ donations: rows.map(toJson) });
+
+    const asks = rows.length
+      ? await db
+          .select({
+            donationId: donationRequests.donationId,
+            status: donationRequests.status,
+            name: organizations.name,
+            phone: organizations.phone,
+          })
+          .from(donationRequests)
+          .innerJoin(organizations, eq(organizations.id, donationRequests.organizationId))
+          .where(
+            and(
+              inArray(
+                donationRequests.donationId,
+                rows.map((r) => r.id),
+              ),
+              inArray(donationRequests.status, ["pending", "approved"]),
+            ),
+          )
+      : [];
+
+    res.json({
+      donations: rows.map((row) => {
+        const mine = asks.filter((a) => a.donationId === row.id);
+        const approved = mine.find((a) => a.status === "approved");
+        return {
+          ...toJson(row),
+          pendingRequests: mine.filter((a) => a.status === "pending").length,
+          // Once the donor has chosen, who is coming for the food.
+          approvedNgo: approved ? { name: approved.name, phone: approved.phone } : null,
+        };
+      }),
+    });
+  } catch (err) {
+    next(err);
+  }
+});
+
+/**
+ * Donations an NGO can still ask for, a page at a time. Nearest first (by the distance
+ * shown, to 0.1 km), then the one that expires soonest.
+ */
+donationsRouter.get("/available", ngoOnly, async (req, res, next) => {
+  try {
+    const query = availableQuerySchema.safeParse(req.query);
+    if (!query.success) return badRequest(res, query.error);
+    const { category, maxKm, maxHours, page, pageSize } = query.data;
+
+    const [org] = await db.select().from(organizations).where(eq(organizations.ownerUserId, req.user!.id));
+    if (!org) {
+      res.status(409).json({ error: "No organization is linked to this account" });
+      return;
+    }
+
+    // Straight-line distance in km between the pickup point and the organization (haversine).
+    const distanceKm = sql<number>`2 * 6371 * asin(sqrt(least(1,
+      power(sin(radians(${donations.pickupLat} - ${org.lat}::double precision) / 2), 2)
+      + cos(radians(${org.lat}::double precision)) * cos(radians(${donations.pickupLat}))
+        * power(sin(radians(${donations.pickupLng} - ${org.lng}::double precision) / 2), 2)
+    )))`;
+    const shownKm = sql`round((${distanceKm})::numeric, 1)`;
+
+    const where = and(
+      inArray(donations.status, ["available", "requested"]),
+      gt(donations.expiresAt, sql`now()`),
+      category ? eq(donations.category, category) : undefined,
+      maxKm !== undefined ? sql`${shownKm} <= ${maxKm}` : undefined,
+      maxHours !== undefined ? lte(donations.expiresAt, new Date(Date.now() + maxHours * 3600_000)) : undefined,
+    );
+
+    const [counted] = await db.select({ total: count() }).from(donations).where(where);
+    const total = counted?.total ?? 0;
+
+    const rows = await db
+      .select({
+        donation: donations,
+        distanceKm: shownKm,
+        myRequest: donationRequests.status,
+      })
+      .from(donations)
+      .leftJoin(
+        donationRequests,
+        and(eq(donationRequests.donationId, donations.id), eq(donationRequests.organizationId, org.id)),
+      )
+      .where(where)
+      .orderBy(asc(shownKm), asc(donations.expiresAt), asc(donations.id))
+      .limit(pageSize)
+      .offset((page - 1) * pageSize);
+
+    res.json({
+      total,
+      page,
+      pageSize,
+      donations: rows.map((r) => ({
+        ...toJson(r.donation),
+        distanceKm: Number(r.distanceKm),
+        myRequest: r.myRequest,
+      })),
+    });
   } catch (err) {
     next(err);
   }

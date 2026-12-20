@@ -29,3 +29,15 @@ export const createDonationSchema = z.object({
     .min(-180, "Longitude is -180 to 180.")
     .max(180, "Longitude is -180 to 180."),
 });
+
+/**
+ * What an NGO can narrow the available list by. Anything left out is not filtered,
+ * so with no maxKm the NGO sees donations at every distance.
+ */
+export const availableQuerySchema = z.object({
+  category: z.enum(FOOD_CATEGORIES).optional(),
+  maxKm: z.coerce.number().positive().max(20000).optional(),
+  maxHours: z.coerce.number().positive().max(24 * 365).optional(),
+  page: z.coerce.number().int().min(1).default(1),
+  pageSize: z.coerce.number().int().min(1).max(50).default(10),
+});
