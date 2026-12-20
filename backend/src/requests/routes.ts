@@ -1,10 +1,19 @@
-import { and, asc, count, desc, eq, ne, sql } from "drizzle-orm";
+import { and, asc, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
 import { Router } from "express";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { db } from "../db/client.js";
-import { donationRequests, donations, organizations } from "../db/schema.js";
+import {
+  assignments,
+  donationRequests,
+  donations,
+  organizations,
+  users,
+  volunteerProfiles,
+} from "../db/schema.js";
+import { tryAssign } from "../domain/assignment.js";
 import { assertTransition } from "../domain/donationStatus.js";
-import { badRequest, isUniqueViolation } from "../http.js";
+import { isUniqueViolation } from "../db/errors.js";
+import { Refusal, badRequest } from "../http.js";
 import { byDonationQuerySchema, createRequestSchema, idSchema } from "./schemas.js";
 
 export const requestsRouter = Router();
@@ -12,16 +21,6 @@ export const requestsRouter = Router();
 requestsRouter.use(requireAuth);
 const donorOnly = requireRole("donor");
 const ngoOnly = requireRole("ngo");
-
-/** Stops a transaction and answers with this status and message. */
-class Refusal extends Error {
-  constructor(
-    public readonly status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
 
 async function myOrganization(userId: string) {
   const [org] = await db.select().from(organizations).where(eq(organizations.ownerUserId, userId));
@@ -103,12 +102,27 @@ requestsRouter.get("/mine", ngoOnly, async (req, res, next) => {
       .where(eq(donationRequests.organizationId, org.id))
       .orderBy(desc(donationRequests.createdAt));
 
+    // The volunteer collecting each approved donation, if there is one yet.
+    const approvedIds = rows.filter((r) => r.request.status === "approved").map((r) => r.donation.id);
+    const volunteers = approvedIds.length
+      ? await db
+          .select({ donationId: assignments.donationId, name: users.name, phone: volunteerProfiles.phone })
+          .from(assignments)
+          .innerJoin(users, eq(users.id, assignments.volunteerUserId))
+          .innerJoin(volunteerProfiles, eq(volunteerProfiles.userId, assignments.volunteerUserId))
+          .where(and(inArray(assignments.donationId, approvedIds), ne(assignments.status, "declined")))
+      : [];
+
     res.json({
       requests: rows.map(({ request, donation }) => ({
         id: request.id,
         status: request.status,
         createdAt: request.createdAt.toISOString(),
         decidedAt: request.decidedAt?.toISOString() ?? null,
+        volunteer: (() => {
+          const v = volunteers.find((x) => x.donationId === donation.id);
+          return v ? { name: v.name, phone: v.phone } : null;
+        })(),
         donation: {
           id: donation.id,
           title: donation.title,
@@ -190,7 +204,7 @@ requestsRouter.post("/:id/approve", donorOnly, async (req, res, next) => {
       return;
     }
 
-    await db.transaction(async (tx) => {
+    const assigned = await db.transaction(async (tx) => {
       const [found] = await tx
         .select({ request: donationRequests, donorId: donations.donorId })
         .from(donationRequests)
@@ -231,9 +245,12 @@ requestsRouter.post("/:id/approve", donorOnly, async (req, res, next) => {
           ),
         );
       await tx.update(donations).set({ status: "approved", updatedAt: now }).where(eq(donations.id, donation.id));
+
+      // Approved food goes straight to the nearest free volunteer, if there is one.
+      return tryAssign(tx, { ...donation, status: "approved" });
     });
 
-    res.json({ status: "approved" });
+    res.json({ status: "approved", volunteerAssigned: assigned });
   } catch (err) {
     if (err instanceof Refusal) {
       res.status(err.status).json({ error: err.message });

@@ -31,7 +31,7 @@ const TRANSITIONS: Record<DonationStatus, readonly DonationStatus[]> = {
   available: ["requested", "cancelled", "expired"],
   requested: ["approved", "available", "cancelled"],
   approved: ["assigned", "cancelled"],
-  assigned: ["picked_up", "cancelled"],
+  assigned: ["picked_up", "approved", "cancelled"], // back to approved if the volunteer declines
   picked_up: ["delivered"],
   delivered: [],
   cancelled: [],

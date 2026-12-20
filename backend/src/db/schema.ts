@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  boolean,
   check,
   doublePrecision,
   index,
@@ -198,6 +199,8 @@ export const volunteerProfiles = pgTable(
     vehicle: vehicleTypeEnum("vehicle").notNull(),
     // Optional ID number the admin can check.
     idNumber: text("id_number"),
+    // "I'm available": only volunteers who switch this on are given new pickups.
+    available: boolean("available").notNull().default(false),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
   },
@@ -243,5 +246,46 @@ export const donationRequests = pgTable(
       .where(sql`${t.status} = 'approved'`),
     // "My requests"
     index("donation_requests_org_idx").on(t.organizationId, t.createdAt),
+  ],
+);
+
+export const ASSIGNMENT_STATUSES = ["assigned", "picked_up", "delivered", "declined"] as const;
+export type AssignmentStatus = (typeof ASSIGNMENT_STATUSES)[number];
+export const assignmentStatusEnum = pgEnum("assignment_status", ASSIGNMENT_STATUSES);
+
+/**
+ * A volunteer given a pickup. One row per attempt: if a volunteer declines, their row is
+ * kept (status declined) and the next volunteer gets a new row.
+ */
+export const assignments = pgTable(
+  "assignments",
+  {
+    id: uuid("id").primaryKey().defaultRandom(),
+    // The assignment goes away with its donation.
+    donationId: uuid("donation_id")
+      .notNull()
+      .references(() => donations.id, { onDelete: "cascade" }),
+    volunteerUserId: uuid("volunteer_user_id")
+      .notNull()
+      .references(() => users.id, { onDelete: "restrict" }),
+    status: assignmentStatusEnum("status").notNull().default("assigned"),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    pickedUpAt: timestamp("picked_up_at", { withTimezone: true }),
+    deliveredAt: timestamp("delivered_at", { withTimezone: true }),
+    declinedAt: timestamp("declined_at", { withTimezone: true }),
+  },
+  (t) => [
+    // Declined means a decline time, and nothing else has one.
+    check("assignments_declined", sql`(${t.status} = 'declined') = (${t.declinedAt} is not null)`),
+    // A volunteer is offered a donation only once, so a decline is final for them.
+    uniqueIndex("assignments_one_per_volunteer_and_donation").on(t.donationId, t.volunteerUserId),
+    // A donation has one volunteer at a time (declined attempts do not count).
+    uniqueIndex("assignments_one_live_per_donation")
+      .on(t.donationId)
+      .where(sql`${t.status} <> 'declined'`),
+    // A volunteer has one job at a time (a delivered or declined one is finished).
+    uniqueIndex("assignments_one_active_per_volunteer")
+      .on(t.volunteerUserId)
+      .where(sql`${t.status} in ('assigned', 'picked_up')`),
   ],
 );

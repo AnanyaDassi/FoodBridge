@@ -4,7 +4,8 @@ import type { z } from "zod";
 import { requireAuth } from "../auth/middleware.js";
 import { db } from "../db/client.js";
 import { roleApplications } from "../db/schema.js";
-import { badRequest, isUniqueViolation } from "../http.js";
+import { isUniqueViolation } from "../db/errors.js";
+import { badRequest } from "../http.js";
 import { ngoDetailsSchema, roleQuerySchema, volunteerDetailsSchema } from "./schemas.js";
 
 export const applicationsRouter = Router();

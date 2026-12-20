@@ -22,6 +22,11 @@ describe("donation status workflow", () => {
     }
   });
 
+  it("sends a declined pickup back to approved, but not once it is picked up", () => {
+    expect(canTransition("assigned", "approved")).toBe(true);
+    expect(canTransition("picked_up", "approved")).toBe(false);
+  });
+
   it("only available donations can expire", () => {
     expect(canTransition("available", "expired")).toBe(true);
     expect(canTransition("approved", "expired")).toBe(false);

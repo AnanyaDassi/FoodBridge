@@ -2,7 +2,14 @@ import { and, asc, count, eq, gt, inArray, lte, sql } from "drizzle-orm";
 import { Router } from "express";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { db } from "../db/client.js";
-import { donationRequests, donations, organizations } from "../db/schema.js";
+import {
+  assignments,
+  donationRequests,
+  donations,
+  organizations,
+  users,
+  volunteerProfiles,
+} from "../db/schema.js";
 import { ACTIVE_STATUSES } from "../domain/donationStatus.js";
 import { badRequest } from "../http.js";
 import { availableQuerySchema, createDonationSchema } from "./schemas.js";
@@ -89,15 +96,36 @@ donationsRouter.get("/mine", donorOnly, async (req, res, next) => {
           )
       : [];
 
+    // The volunteer on each donation that has one in progress.
+    const volunteers = rows.length
+      ? await db
+          .select({ donationId: assignments.donationId, name: users.name, phone: volunteerProfiles.phone })
+          .from(assignments)
+          .innerJoin(users, eq(users.id, assignments.volunteerUserId))
+          .innerJoin(volunteerProfiles, eq(volunteerProfiles.userId, assignments.volunteerUserId))
+          .where(
+            and(
+              inArray(
+                assignments.donationId,
+                rows.map((r) => r.id),
+              ),
+              inArray(assignments.status, ["assigned", "picked_up"]),
+            ),
+          )
+      : [];
+
     res.json({
       donations: rows.map((row) => {
         const mine = asks.filter((a) => a.donationId === row.id);
+        const volunteer = volunteers.find((v) => v.donationId === row.id);
         const approved = mine.find((a) => a.status === "approved");
         return {
           ...toJson(row),
           pendingRequests: mine.filter((a) => a.status === "pending").length,
           // Once the donor has chosen, who is coming for the food.
           approvedNgo: approved ? { name: approved.name, phone: approved.phone } : null,
+          // Who is collecting it, once a volunteer has been given the pickup.
+          volunteer: volunteer ? { name: volunteer.name, phone: volunteer.phone } : null,
         };
       }),
     });

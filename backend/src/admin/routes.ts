@@ -4,7 +4,8 @@ import { z } from "zod";
 import { requireAuth, requireRole } from "../auth/middleware.js";
 import { db } from "../db/client.js";
 import { organizations, roleApplications, userRoles, users, volunteerProfiles } from "../db/schema.js";
-import { badRequest, isUniqueViolation } from "../http.js";
+import { isUniqueViolation } from "../db/errors.js";
+import { Refusal, badRequest } from "../http.js";
 import { ngoDetailsSchema, volunteerDetailsSchema } from "../applications/schemas.js";
 import { listQuerySchema, rejectSchema } from "./schemas.js";
 
@@ -12,16 +13,6 @@ export const adminRouter = Router();
 
 // Everything here is for logged-in admins only.
 adminRouter.use(requireAuth, requireRole("admin"));
-
-/** Thrown inside a transaction to undo everything and answer with this status. */
-class Refusal extends Error {
-  constructor(
-    public status: number,
-    message: string,
-  ) {
-    super(message);
-  }
-}
 
 /** Applications still waiting for a decision, oldest first, one page at a time. */
 adminRouter.get("/applications", async (req, res, next) => {

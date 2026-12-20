@@ -38,7 +38,7 @@ async function signUp(name: string) {
 }
 
 /** A logged-in NGO with an organization at the given spot. */
-async function makeNgo(name: string, lat = 13.0, lng = 80.2) {
+async function makeNgo(name: string, lat = 60.0, lng = 10.0) {
   const person = await signUp(`${name} owner`);
   await db.insert(userRoles).values({ userId: person.id, role: "ngo" });
   const [org] = await db
@@ -55,8 +55,8 @@ const donationBody = (overrides: Record<string, unknown> = {}) => ({
   unit: "plates",
   expiresAt: new Date(Date.now() + 3 * 3600_000).toISOString(),
   pickupAddress: "1 Pickup Road",
-  pickupLat: 13.01,
-  pickupLng: 80.21,
+  pickupLat: 60.01,
+  pickupLng: 10.01,
   ...overrides,
 });
 
@@ -242,8 +242,8 @@ describe("GET /api/requests/by-donation/:id", () => {
   it("shows the donor who is asking, nearest NGO first, and nobody else", async () => {
     const donor = await signUp("Donor");
     const other = await signUp("Other Donor");
-    const far = await makeNgo("Far NGO", 13.5, 80.2);
-    const near = await makeNgo("Near NGO", 13.02, 80.21);
+    const far = await makeNgo("Far NGO", 60.5, 10.0);
+    const near = await makeNgo("Near NGO", 60.02, 10.01);
     const id = await donate(donor);
     await far.agent.post("/api/requests").send({ donationId: id });
     await near.agent.post("/api/requests").send({ donationId: id });
@@ -334,7 +334,7 @@ describe("POST /api/requests/:id/reject", () => {
     const id = await donate(donor);
     const ngos = [];
     for (let i = 0; i < count; i++) {
-      const ngo = await makeNgo(`NGO ${i + 1}`, 13.0 + i * 0.1, 80.2);
+      const ngo = await makeNgo(`NGO ${i + 1}`, 60.0 + i * 0.1, 10.0);
       const res = await ngo.agent.post("/api/requests").send({ donationId: id });
       ngos.push({ ngo, requestId: res.body.request.id as string });
     }
@@ -400,9 +400,9 @@ describe("POST /api/requests/:id/reject", () => {
 describe("GET /api/requests/by-donation/:id paging", () => {
   it("pages through many requests, nearest first, with the total", async () => {
     const donor = await signUp("Donor");
-    const id = await donate(donor, { pickupLat: 13.0, pickupLng: 80.2 });
+    const id = await donate(donor, { pickupLat: 60.0, pickupLng: 10.0 });
     for (let i = 1; i <= 7; i++) {
-      const ngo = await makeNgo(`NGO ${i}`, 13.0 + i * 0.01, 80.2);
+      const ngo = await makeNgo(`NGO ${i}`, 60.0 + i * 0.01, 10.0);
       await ngo.agent.post("/api/requests").send({ donationId: id });
     }
     const page = (n: number, size = 3) => donor.agent.get(`/api/requests/by-donation/${id}?page=${n}&pageSize=${size}`);
