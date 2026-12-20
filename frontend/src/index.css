@@ -1880,3 +1880,101 @@ dialog.modal.narrow {
   align-items: center;
   gap: 0.5rem;
 }
+
+/* ---- Top bar: notification bell ---- */
+
+.bell {
+  position: relative;
+}
+
+.bell .icon-button {
+  position: relative;
+}
+
+.bell-badge {
+  position: absolute;
+  top: 0.1rem;
+  right: 0.05rem;
+  min-width: 1.15rem;
+  padding: 0 0.3rem;
+  font-size: 0.7rem;
+  font-weight: 700;
+  line-height: 1.15rem;
+  text-align: center;
+  color: #fff;
+  background: #c0392b;
+  border-radius: 999px;
+}
+
+.bell-panel {
+  position: absolute;
+  top: calc(100% + 0.5rem);
+  right: 0;
+  z-index: 20;
+  width: min(23rem, 92vw);
+  background: #fff;
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: 0 12px 32px rgb(20 40 30 / 0.18);
+}
+
+.bell-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: 0.8rem 1rem;
+  border-bottom: 1px solid var(--border);
+}
+
+.bell-list {
+  max-height: 24rem;
+  margin: 0;
+  padding: 0.3rem;
+  overflow-y: auto;
+  list-style: none;
+}
+
+.bell-list button {
+  display: block;
+  width: 100%;
+  padding: 0.6rem 0.7rem;
+  font: inherit;
+  text-align: left;
+  color: var(--text);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+  cursor: pointer;
+}
+
+.bell-list button:hover,
+.bell-list button:focus-visible {
+  background: var(--tint);
+}
+
+.bell-message {
+  display: block;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+
+.bell-time {
+  display: block;
+  margin-top: 0.15rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+}
+
+.bell-empty,
+.bell-more {
+  margin: 0;
+  padding: 1.1rem 1rem;
+  color: var(--muted);
+  text-align: center;
+}
+
+.bell-more {
+  padding-top: 0;
+  font-size: 0.85rem;
+}
